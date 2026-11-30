@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caso aptos 504 y 1505 T1</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  --bg:#f3f2ef;--hoja:#fff;--tinta:#262a33;--suave:#63676f;--linea:#e4e1db;--linea-fuerte:#c6c1b8;
+  --acento:#3e424f;--oro:#c08a45;--oro-texto:#8a5d21;--oro-suave:#f6eedf;--sobre:#fff;
+  --ok:#1d7a4b;--ok-suave:#e3f3ea;--err:#b42318;--err-suave:#fbe9e7;--aviso:#9a5b0b;--aviso-suave:#fbf0df;
+  --a504:#b87a2c;--a1505:#2f6aa8;
+  --f-ui:"Source Sans 3","Segoe UI",system-ui,sans-serif;--f-marca:"Josefin Sans","Century Gothic","Segoe UI",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#15161a;--hoja:#1e2026;--tinta:#e8e6e1;--suave:#a4a39d;--linea:#2f3139;--linea-fuerte:#474a54;--acento:#d29c56;--oro:#d6a160;--oro-texto:#e2b679;--oro-suave:#2d261b;--sobre:#1b1407;--ok:#5cc48f;--ok-suave:#14291f;--err:#f08074;--err-suave:#33191a;--aviso:#e5a052;--aviso-suave:#2e2214;--a504:#d6a160;--a1505:#5a8bcb;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#15161a;--hoja:#1e2026;--tinta:#e8e6e1;--suave:#a4a39d;--linea:#2f3139;--linea-fuerte:#474a54;--acento:#d29c56;--oro:#d6a160;--oro-texto:#e2b679;--oro-suave:#2d261b;--sobre:#1b1407;--ok:#5cc48f;--ok-suave:#14291f;--err:#f08074;--err-suave:#33191a;--aviso:#e5a052;--aviso-suave:#2e2214;--a504:#d6a160;--a1505:#5a8bcb;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--tinta);font:15px/1.55 var(--f-ui)}
+main{max-width:1180px;margin:0 auto;padding:20px 18px 40px;display:grid;gap:22px}
+h1,h2,h3{margin:0;text-wrap:balance}
+h1{font:600 24px/1.25 var(--f-marca);letter-spacing:.01em}
+h2{font:600 19px/1.3 var(--f-marca);letter-spacing:.01em}
+h3{font:600 16px/1.3 var(--f-ui)}
+p{margin:0;max-width:80ch}
+.eyebrow{font:600 12px var(--f-marca);letter-spacing:.12em;text-transform:uppercase;color:var(--oro-texto)}
+.tenue{color:var(--suave)}.num{font-variant-numeric:tabular-nums}
+.panel{background:var(--hoja);border:1px solid var(--linea);border-radius:8px;padding:18px;display:grid;gap:14px}
+section{display:grid;gap:12px}
+.dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+.deuda{color:var(--err)}.favor{color:var(--ok)}
+.decision{position:sticky;top:0;z-index:5;background:var(--hoja);border:1px solid var(--linea);border-top:3px solid var(--oro);border-radius:8px;padding:12px 16px;display:grid;gap:8px;box-shadow:0 4px 14px rgba(38,42,51,.06)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.ctl>span{min-width:230px;font-size:14px;color:var(--suave)}
+.ctl-nota{font-size:13px;color:var(--suave)}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--linea-fuerte);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-right:1px solid var(--linea-fuerte);background:transparent;color:var(--tinta);padding:5px 11px;font:500 13.5px var(--f-ui);cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--acento);color:var(--sobre)}
+.guardado{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13.5px}
+.btn{border:1px solid var(--acento);background:var(--acento);color:var(--sobre);border-radius:6px;padding:6px 14px;font:600 13.5px var(--f-ui);cursor:pointer}
+.btn.sec{background:transparent;color:var(--acento)}
+.btn:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--oro);outline-offset:2px}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font:600 12px var(--f-ui);background:var(--oro-suave);color:var(--oro-texto)}
+.pill.ok{background:var(--ok-suave);color:var(--ok)}.pill.err{background:var(--err-suave);color:var(--err)}
+.res{border-top:4px solid var(--c);display:grid;gap:10px}
+.res .quien{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.res .tag{font:600 12px var(--f-marca);letter-spacing:.1em;text-transform:uppercase;color:var(--c)}
+.big{font:700 30px/1.1 var(--f-ui)}
+.cmp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cmp div{border:1px solid var(--linea);border-radius:6px;padding:8px 10px;display:grid;gap:2px}
+.cmp small{color:var(--suave);font-size:12px}
+.cmp b{font-size:16px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 9px;border-bottom:1px solid var(--linea);text-align:right;vertical-align:top}
+th:first-child,td:first-child{text-align:left}
+td.izq,th.izq{text-align:left}
+th{font:600 12px var(--f-marca);letter-spacing:.06em;text-transform:uppercase;color:var(--suave);border-bottom:2px solid var(--acento)}
+tfoot td{font-weight:700;border-top:2px solid var(--linea-fuerte)}
+tr.marca td{background:var(--aviso-suave)}
+.scroll{overflow-x:auto}
+.det td,.det th{white-space:nowrap;font-size:13px;padding:5px 7px}
+.chart{overflow-x:auto}.chart svg{display:block;width:100%;min-width:600px;height:auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--suave)}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.timeline{list-style:none;margin:0;padding:0}
+.timeline li{display:grid;grid-template-columns:130px 18px 1fr;gap:10px}
+.timeline .w{font:600 13px var(--f-ui);color:var(--suave);text-align:right}
+.timeline .d{position:relative}
+.timeline .d::before{content:"";position:absolute;left:4px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--k,var(--acento))}
+.timeline .d::after{content:"";position:absolute;left:8.5px;top:18px;bottom:-4px;width:1px;background:var(--linea-fuerte)}
+.timeline li:last-child .d::after{display:none}
+.timeline .t{padding-bottom:12px}.timeline .t b{display:block}
+.puente{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.puente li{display:grid;grid-template-columns:1fr auto;gap:2px 16px;border-bottom:1px solid var(--linea);padding-bottom:7px}
+.puente li>b:last-of-type{text-align:right;white-space:nowrap}
+.puente li>span{grid-column:1/-1;color:var(--suave);font-size:14px}
+.puente li.tot{border-bottom:0;border-top:2px solid var(--acento);padding-top:7px}
+details summary{cursor:pointer;font-weight:600;color:var(--oro-texto)}
+.nota{background:var(--aviso-suave);border-left:4px solid var(--aviso);border-radius:6px;padding:10px 14px;font-size:14px}
+.rph td{text-align:left;vertical-align:top}.rph td:first-child{white-space:nowrap}
+@media (max-width:620px){.cmp{grid-template-columns:1fr}.timeline li{grid-template-columns:86px 18px 1fr}.ctl>span{min-width:100%}}
+.solo-pdf{display:none}
+.pdf-cab{border-bottom:2px solid var(--oro);padding-bottom:8px;margin-bottom:4px;font-size:13px;color:var(--suave)}
+.pdf-cab b{color:var(--tinta);font:600 15px var(--f-marca);letter-spacing:.06em;text-transform:uppercase}
+body.pdf{background:#fff}
+body.pdf .solo-pdf{display:block}
+body.pdf details>*:not(summary){display:block}
+@page{size:letter;margin:12mm 10mm 14mm;@bottom-center{content:"Aclaración aptos 504 T1 y 1505 T1 · página " counter(page) " de " counter(pages);font:8pt "Source Sans 3",sans-serif;color:#777}}
+/* informe individual */
+#informe{display:none}
+body.inf main{display:none!important}
+body.inf #informe{display:block}
+.inf-doc{max-width:900px;margin:0 auto;padding:6px 0 20px;color:var(--tinta);font:13px/1.5 var(--f-ui)}
+.inf-doc>*+*{margin-top:14px}
+.inf-cab{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;border-bottom:3px solid var(--oro);padding-bottom:8px}
+.inf-cab .ent{font:600 15px var(--f-marca);letter-spacing:.08em;text-transform:uppercase}
+.inf-cab .ent small{display:block;font:400 12px var(--f-ui);letter-spacing:0;text-transform:none;color:var(--suave)}
+.inf-cab .fch{text-align:right;font-size:12px;color:var(--suave)}
+.inf-doc h1{font:600 21px/1.25 var(--f-marca)}
+.inf-doc h2{font:600 15.5px/1.3 var(--f-marca);border-bottom:1px solid var(--linea-fuerte);padding-bottom:3px;margin-top:20px}
+.inf-doc p,.inf-doc li{max-width:none}
+.inf-doc p+p{margin-top:6px}
+.inf-doc table{font-size:12px}
+.inf-doc th,.inf-doc td{padding:4px 7px}
+.inf-doc .det{font-size:10.5px}.inf-doc .det th,.inf-doc .det td{padding:3px 4px}
+.inf-para{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:13px}
+.inf-res{border:1px solid var(--linea-fuerte);border-left:6px solid var(--c);border-radius:6px;padding:12px 16px;display:grid;gap:8px}
+.inf-res .big{font-size:26px}
+.inf-borr{border:2px dashed var(--err);color:var(--err);border-radius:6px;padding:6px 12px;font-weight:600;text-align:center}
+.inf-cierre{display:grid;gap:10px;break-inside:avoid}
+.inf-firma{display:grid;gap:1px;width:340px;margin-top:52px;border-top:1px solid var(--tinta);padding-top:5px;font-size:12.5px}
+@media print{
+  html,body{background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  main,section,.panel,.decision,.res,.puente{display:block!important}
+  main{padding:0;max-width:none}
+  main>*+*{margin-top:14px}
+  .panel>*+*,section>*+*,.res>*+*{margin-top:9px}
+  .decision{position:static!important;box-shadow:none}
+  .dos{display:flex!important;gap:12px;align-items:flex-start}.dos>*{flex:1 1 0;min-width:0}
+  .no-pdf,#guardar,#volver,#pdf{display:none!important}
+  .solo-pdf{display:block!important}
+  .res,.chart,tr,li,.nota,.cmp,.timeline li,.pdf-cab{break-inside:avoid}
+  h2,h3{break-after:avoid}
+  .chart svg{min-width:0}.scroll,.chart{overflow:visible}
+  details>*:not(summary){display:block!important}
+  body.inf #informe{display:block!important}
+  .inf-doc{max-width:none;padding:0}
+  .inf-doc h2{break-after:avoid}
+  .inf-res,.inf-cierre,.inf-doc tr{break-inside:avoid}
+  .inf-cierre{display:block!important}.inf-cierre>*+*{margin-top:10px}.inf-firma{display:block!important}.inf-firma>*{display:block}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="solo-pdf pdf-cab"><b>Agrupación Reserva del Mar P.H.</b> · NIT 900.890.315-7 · Aclaración a los estados financieros · <span id="pdf-fecha"></span></div>
+<header style="display:grid;gap:6px">
+  <span class="eyebrow">Aclaración · Depuración de cartera · Aptos 504 T1 y 1505 T1 · corte 30 de septiembre de 2026</span>
+  <h1>Qué pasó con los apartamentos 504 y 1505 de la Torre 1, y por qué su cartera se depuró</h1>
+  <p class="tenue">Los dos propietarios pagaron cada mes la cuota con el descuento por pronto pago, pero el sistema les cobró la cuota sin descuento y les liquidó intereses de mora. En el 504 el origen fue una diferencia de $210.930 de septiembre de 2022. En el 1505, la reversión en julio de 2023 de pagos que correspondían al 505, después de que se le había expedido paz y salvo con corte a abril de 2023. Contabilidad rehízo los dos estados de cuenta mes a mes para establecer el saldo correcto.</p>
+</header>
+
+<div class="decision" role="region" aria-label="Decisiones">
+  <div class="ctl"><span>Saldo a favor del 504 según la revisión (<b class="num" id="sf504"></b>)</span><div class="seg" data-k="d504"></div></div>
+  <div class="ctl"><span>Saldo a favor del 1505 según la revisión (<b class="num" id="sf1505"></b>)</span><div class="seg" data-k="d1505"></div></div>
+  <div class="solo-pdf" id="dec-resumen"></div>
+  <div class="guardado"><span id="estado-dec" class="tenue"></span><button class="btn" id="guardar" hidden>Guardar como decisión de la administración</button><button class="btn sec" id="volver" hidden>Volver a la decisión guardada</button><button class="btn sec" id="pdf" title="Se abre la impresión: elija «Guardar como PDF»">Descargar PDF</button></div>
+</div>
+
+<section aria-labelledby="r-t">
+  <h2 id="r-t">Resultado</h2>
+  <div class="dos" id="tarjetas"></div>
+  <p class="tenue" style="font-size:13.5px">Los saldos del sistema son al 30 de septiembre de 2026, más los intereses de mora de octubre que se depuraron en el mismo comprobante. La cuota de octubre de 2026 no forma parte de la depuración: se cobra normalmente.</p>
+</section>
+
+<section aria-labelledby="p504-t" class="panel">
+  <h2 id="p504-t">1. Apartamento 504 T1 · Juan Carlos Flórez Pardo</h2>
+  <h3>Qué pasó, en orden</h3>
+  <ul class="timeline" id="tl504"></ul>
+  <h3>Por qué el saldo cambia de <span id="h504a"></span> a <span id="h504b"></span></h3>
+  <ul class="puente num" id="pu504"></ul>
+  <div class="legend"><span><i style="background:var(--err)"></i>Saldo en el sistema</span><span><i style="background:var(--ok)"></i>Saldo corregido (descuento en cada mes pagado a tiempo, sin intereses)</span></div>
+  <div class="chart" id="g504"></div>
+  <h3>Año por año</h3>
+  <div class="scroll" id="an504"></div>
+  <p class="nota" id="tarde504"></p>
+  <div class="nota"><b>Lo que manifiesta el propietario.</b> Desde finales de 2022 pagó la cuota dentro de los 15 primeros días de cada mes, por lo que considera que conservaba el descuento por pronto pago. Solicitó varias veces a la administración anterior la aclaración de su estado de cuenta, sin obtener solución. Sobre la cuota extraordinaria de septiembre de 2022, manifiesta que el representante legal de la época le autorizó pagarla en octubre sin perder el descuento; esa autorización no tiene soporte escrito en los archivos y la Revisoría Fiscal pidió obtenerlo.</div>
+</section>
+
+<section aria-labelledby="p1505-t" class="panel">
+  <h2 id="p1505-t">2. Apartamento 1505 T1 · David Escobar Linares</h2>
+  <h3>Qué pasó, en orden</h3>
+  <ul class="timeline" id="tl1505"></ul>
+  <h3>Por qué el saldo cambia de <span id="h1505a"></span> a <span id="h1505b"></span></h3>
+  <ul class="puente num" id="pu1505"></ul>
+  <div class="legend"><span><i style="background:var(--err)"></i>Saldo en el sistema</span><span><i style="background:var(--ok)"></i>Saldo corregido (sin la reversión, con descuento, sin intereses)</span></div>
+  <div class="chart" id="g1505"></div>
+  <h3>Año por año</h3>
+  <div class="scroll" id="an1505"></div>
+  <p class="nota" id="tarde1505"></p>
+  <div class="nota"><b>Pendiente:</b> la reclamación a la póliza, por cerca de $3.000.000, todavía no ha sido reconocida por la aseguradora. Falta también verificar que los pagos reversados quedaron aplicados al apartamento 505. La sanción de noviembre de 2024 ($618.583) y el certificado de libertad de abril de 2026 ($23.000) se mantienen en los dos cálculos.</div>
+</section>
+
+<section aria-labelledby="reg-t" class="panel">
+  <h2 id="reg-t">3. Cómo se registró y cómo le queda a la copropiedad</h2>
+  <p>La depuración se registró con el comprobante <b>DEPU 1 del 30 de septiembre de 2026</b>, revisado el 2 de octubre de 2026 por la Administración (PH Services S.A.S.), Contabilidad y la Revisoría Fiscal. Se dio de baja todo el saldo que el sistema traía, incluidos los intereses de octubre:</p>
+  <div class="scroll" id="tdepu"></div>
+  <div id="pend"></div>
+  <div class="nota">Observaciones de la Revisoría Fiscal (23 de octubre de 2026) que siguen abiertas: los intereses de octubre (cuentas de cobro 29973 por $145.631 y 30064 por $159.989) quedaron en un registro con fecha del 30 de septiembre; se verificará si estaban causados al cierre o se reclasifican a octubre. La parte que corresponde a años anteriores ($12.222.767) está en evaluación según la Sección 10 de la NIIF para las Pymes (error de periodos anteriores) y se revela en la nota 6.0.</div>
+</section>
+
+<section aria-labelledby="rph-t" class="panel">
+  <h2 id="rph-t">4. Qué dice el reglamento</h2>
+  <table class="rph"><tbody id="rph"></tbody></table>
+</section>
+
+<section aria-labelledby="de-t" class="panel">
+  <h2 id="de-t">5. Detalle mes a mes</h2>
+  <p class="tenue">«Cuota» es lo facturado en el mes (administración, retroactivo, certificados y sanciones). «Descuento que correspondía» es el pronto pago que la revisión reconoce en el mes y que el sistema no aplicó.</p>
+  <details><summary>Apto 504 T1</summary><div class="scroll" id="t504"></div></details>
+  <details><summary>Apto 1505 T1</summary><div class="scroll" id="t1505"></div></details>
+  <p class="tenue" style="font-size:13px">Fuente: estados de cuenta reconstruidos por Contabilidad (APARTAMENTO 504 - ACTUALIZADO.xlsx y CASO 1505.xlsx, hojas «Sistema» y «Simulación»), libro auxiliar de World Office y comprobante DEPU 1.</p>
+</section>
+</main>
+<div id="informe" aria-hidden="true"></div>
+<script>
+const DATOS = {"504":{"ini":[784580,784580],"rows":[[2022,10,1082930,0,0,0,5590,[["2022-10-09",573550],["2022-10-09",974637]],113883,211030,[["2022-10-09",573650],["2022-10-09",974637]],108293,210930,0],[2022,11,1082930,0,0,0,0,[["2022-11-13",974637]],0,319323,[["2022-11-13",974637]],108293,210930,0],[2022,12,1082930,0,0,0,8813,[["2022-12-15",974637]],0,436429,[["2022-12-15",974637]],108293,210930,0],[2023,1,1082930,0,0,0,12045,[["2023-01-10",974637]],0,556768,[["2023-01-10",974637]],108293,210930,0],[2023,2,1082930,0,0,0,15367,[["2023-02-07",974637]],0,680428,[["2023-02-07",974637]],108293,210930,0],[2023,3,1082930,0,0,0,18780,[["2023-03-10",974637]],0,807500,[["2023-03-10",974637]],108293,210930,0],[2023,4,1082930,0,0,0,26002,[["2023-04-17",974637]],0,941795,[["2023-04-17",974637]],108293,210930,0],[2023,5,1082930,0,0,0,29855,[["2023-05-16",974637]],0,1079943,[["2023-05-16",974637]],108293,210930,0],[2023,6,1082930,0,0,0,33694,[["2023-06-16",974637]],0,1221930,[["2023-06-16",974637]],108293,210930,0],[2023,7,1011000,0,0,0,37758,[["2023-07-17",909900]],0,1360788,[["2023-07-17",909900]],101100,210930,0],[2023,8,1011000,0,0,0,41232,[["2023-08-14",909900]],431580,1071539,[["2023-08-14",909900]],532680,-220650,0],[2023,9,1011000,0,0,0,31825,[["2023-09-18",909900]],0,1204464,[["2023-09-18",909900]],101100,-220650,0],[2023,10,1011000,0,0,0,34086,[["2023-10-17",909900]],0,1339651,[["2023-10-17",909900]],101100,-220650,0],[2023,11,1011000,0,0,0,36706,[["2023-11-14",909900]],0,1477457,[["2023-11-14",909900]],101100,-220650,0],[2023,12,1011000,0,0,0,39744,[["2023-12-07",909900]],0,1618301,[["2023-12-07",909900]],101100,-220650,0],[2024,1,1011000,0,0,0,41105,[["2024-01-06",909900]],0,1760505,[["2024-01-06",909900]],101100,-220650,0],[2024,2,1104820,93820,0,0,44541,[["2024-02-16",84438],["2024-02-16",994338]],0,1924910,[["2024-02-16",84438],["2024-02-16",994338]],119864,-220650,0],[2024,3,1104820,0,0,0,46583,[["2024-03-18",994338]],0,2081975,[["2024-03-18",994338]],110482,-220650,0],[2024,4,1132320,82497,0,0,50176,[["2024-04-16",1019088],["2024-04-16",82497]],0,2245383,[["2024-04-16",1019088],["2024-04-16",82497]],121482,-228900,0],[2024,5,1132320,0,0,0,51868,[["2024-05-06",1019088]],0,2410483,[["2024-05-06",1019088]],113232,-228900,0],[2024,6,1132320,0,0,0,54597,[["2024-06-16",1019100]],0,2578300,[["2024-06-16",1019100]],113232,-228912,0],[2024,7,1132320,0,0,0,56130,[["2024-07-16",1019088]],0,2747662,[["2024-07-16",1019088]],113232,-228912,0],[2024,8,1132320,0,0,0,59295,[["2024-08-12",1019088]],0,2920189,[["2024-08-12",1019088]],113232,-228912,0],[2024,9,1132320,0,0,0,62317,[["2024-09-16",1019088]],0,3095737,[["2024-09-16",1019088]],113232,-228912,0],[2024,10,1132320,0,0,0,64701,[["2024-10-16",1019088]],0,3273670,[["2024-10-16",1019088]],113232,-228912,0],[2024,11,1132320,0,0,0,67830,[["2024-11-18",1019088]],0,3454733,[["2024-11-18",1019088]],113232,-228912,0],[2024,12,1132320,0,0,0,68093,[["2024-12-12",1019088]],0,3636057,[["2024-12-12",1019088]],113232,-228912,0],[2025,1,1132320,0,0,0,67958,[["2025-01-07",1019100]],0,3817235,[["2025-01-07",1019100]],113232,-228924,0],[2025,2,1191201,58880,0,0,74971,[["2025-02-07",1019088],["2025-02-07",58880],["2025-02-11",58880]],0,4005439,[["2025-02-07",1019088],["2025-02-07",58880],["2025-02-11",58880]],125008,-240699,0],[2025,3,1191201,0,0,0,74942,[["2025-03-06",1072081]],0,4199501,[["2025-03-06",1072081]],119120,-240699,0],[2025,4,1303300,112099,0,0,80588,[["2025-04-10",100890],["2025-04-10",1172970]],0,4421628,[["2025-04-10",100890],["2025-04-10",1172970]],141540,-240700,0],[2025,5,1303300,112099,21900,0,84851,[["2025-05-12",100890],["2025-05-12",21900],["2025-05-12",1172970]],0,4648018,[["2025-05-12",100890],["2025-05-12",21900],["2025-05-12",1172970]],141540,-240701,0],[2025,6,1303300,112099,0,0,88963,[["2025-06-11",100890],["2025-06-11",1192970]],0,4858520,[["2025-06-11",100890],["2025-06-11",1192970]],141540,-260702,0],[2025,7,1303300,0,0,0,90466,[["2025-07-07",1172970]],0,5079316,[["2025-07-07",1172970]],130330,-260702,0],[2025,8,1303300,0,0,0,95897,[["2025-07-08",1172971]],0,5305542,[["2025-07-08",1172971]],130330,-260703,0],[2025,9,1303300,0,0,0,99585,[["2025-07-09",1172972]],0,5535455,[["2025-07-09",1172972]],130330,-260705,0],[2025,10,1303300,0,0,0,101465,[["2025-10-07",1172970]],0,5767250,[["2025-10-07",1172970]],130330,-260705,0],[2025,11,1303300,0,0,0,108099,[["2025-11-30",1303300]],0,5875349,[["2025-11-30",1303300]],0,-260705,0],[2025,12,1303300,0,0,0,110339,[["2025-12-30",1303300]],0,5985688,[["2025-12-30",1303300]],0,-260705,0],[2026,1,1303300,0,0,0,109718,[["2026-01-30",1303300]],0,6095406,[["2026-01-30",1303300]],0,-260705,0],[2026,2,1359111,65951,0,0,115386,[["2026-02-27",1359111],["2026-02-28",65951]],131828,6078964,[["2026-02-27",1359111],["2026-02-28",65951]],131828,-392533,0],[2026,3,1359111,0,0,0,116230,[["2026-03-26",1359111]],0,6195194,[["2026-03-26",1359111]],0,-392533,0],[2026,4,1560792,201654,0,0,123656,[["2026-04-29",1560792],["2026-04-29",201654]],0,6318850,[["2026-04-29",1560792],["2026-04-29",201654]],0,-392533,0],[2026,5,1560792,201654,0,0,132064,[["2026-05-31",1560792],["2026-05-31",201654]],0,6450914,[["2026-05-31",1560792],["2026-05-31",201654]],0,-392533,0],[2026,6,1560792,201654,0,0,137404,[["2026-06-30",1560792],["2026-06-30",201654]],0,6588318,[["2026-06-30",1560792],["2026-06-30",201654]],0,-392533,0],[2026,7,1560792,0,0,0,140331,[["2026-07-29",1560792]],0,6728649,[["2026-07-29",1560792]],0,-392533,0],[2026,8,1560792,0,0,0,147223,[["2026-08-31",1560792]],0,6875872,[["2026-08-31",1560792]],0,-392533,0],[2026,9,1560792,0,0,0,148519,[["2026-09-28",1560792]],0,7024391,[["2026-09-28",1560792]],0,-392533,0]],"octInt":145631},"1505":{"ini":[-122046,0],"rows":[[2023,5,588720,0,0,0,1730,[["2023-05-08",590154],["2023-05-15",410000]],41210,-572960,[["2023-05-15",410000]],58872,119848,0],[2023,6,588720,0,0,0,0,[["2023-06-06",532000],["2023-06-09",530000]],0,-1046240,[["2023-06-09",530000]],58872,119696,0],[2023,7,552306,0,0,0,487,[["2023-07-17",552306]],-3834204,2788451,[["2023-07-17",552306]],55231,64465,3834204],[2023,8,552306,0,0,0,478,[["2023-08-15",500000]],273718,2567517,[["2023-08-15",500000]],55231,61540,0],[2023,9,552306,0,0,0,16782,[["2023-09-13",498000]],55271,2583334,[["2023-09-13",498000]],55231,60615,0],[2023,10,552306,0,0,0,363,[["2023-10-09",500000]],55231,2580772,[["2023-10-09",500000]],55231,57690,0],[2023,11,552306,0,0,0,70324,[["2023-11-15",500000]],0,2703402,[["2023-11-15",500000]],55231,54765,0],[2023,12,552306,0,0,0,70526,[["2023-12-13",500000]],0,2826234,[["2023-12-13",500000]],55231,51840,0],[2024,1,552306,0,0,0,69749,[["2024-01-15",550000]],0,2898289,[["2024-01-15",550000]],55231,-1085,0],[2024,2,603560,51254,0,0,71592,[["2024-02-14",590000]],0,3034695,[["2024-02-14",590000]],65481,-1752,0],[2024,3,603560,0,0,0,73563,[["2024-03-15",543300]],0,3168518,[["2024-03-15",543300]],60356,-1848,0],[2024,4,618583,45068,0,0,74622,[["2024-04-16",598000]],508584,2800207,[["2024-04-16",598000]],66365,-2562,0],[2024,5,618583,0,0,0,64687,[["2024-05-15",557000]],-532000,3458477,[["2024-05-15",557000]],61858,-2837,0],[2024,6,618583,0,0,0,64822,[["2024-06-16",556700]],0,3585182,[["2024-06-16",556700]],61858,-2812,0],[2024,7,618583,0,0,0,63650,[["2024-07-16",557000]],0,3710415,[["2024-07-16",557000]],61858,-3087,0],[2024,8,618583,0,0,0,68592,[["2024-08-16",557000]],0,3840590,[["2024-08-16",557000]],61858,-3362,0],[2024,9,618583,0,0,0,69143,[["2024-09-17",687000]],0,3841316,[["2024-09-17",687000]],61858,-133637,0],[2024,10,618583,0,0,0,66288,[["2024-10-15",557000]],0,3969187,[["2024-10-15",557000]],61858,-133912,0],[2024,11,618583,0,0,618583,76902,[["2024-11-15",557000]],0,4726255,[["2024-11-15",557000]],0,546254,0],[2024,12,618583,0,0,0,85346,[["2024-12-16",557000],["2024-12-23",618000]],0,4255184,[["2024-12-16",557000],["2024-12-23",618000]],0,-10163,0],[2025,1,618583,0,0,0,60071,[["2025-01-27",618583]],0,4315255,[["2025-01-27",618583]],0,-10163,0],[2025,2,650749,32166,0,0,84752,[["2025-02-17",615000]],0,4467922,[["2025-02-17",615000]],68292,-10540,0],[2025,3,650749,0,0,0,83595,[["2025-03-17",670000]],0,4532266,[["2025-03-17",670000]],65075,-94866,0],[2025,4,711989,61240,0,0,86973,[["2025-04-21",783000]],0,4609468,[["2025-04-21",783000]],0,-104637,0],[2025,5,711989,61240,0,0,86786,[["2025-05-20",782700]],0,4686783,[["2025-05-20",782700]],0,-114108,0],[2025,6,711989,61240,0,0,86378,[["2025-06-19",859608]],0,4686782,[["2025-06-19",859608]],0,-200487,0],[2025,7,711989,0,0,0,87268,[["2025-07-16",640700]],0,4845339,[["2025-07-16",640700]],71199,-200397,0],[2025,8,711989,0,0,0,91480,[["2025-08-19",640800]],0,5008008,[["2025-08-19",640800]],71199,-200407,0],[2025,9,711989,0,0,0,94000,[["2025-09-16",640800]],0,5173197,[["2025-09-16",640800]],71199,-200417,0],[2025,10,711989,0,0,0,94825,[["2025-10-16",641000]],0,5339011,[["2025-10-16",641000]],71199,-200627,0],[2025,11,711989,0,0,0,100160,[["2025-11-18",641000]],0,5510160,[["2025-11-18",641000]],71199,-200837,0],[2025,12,711989,0,0,0,103481,[["2025-12-16",641000]],0,5684630,[["2025-12-16",641000]],71199,-201047,0],[2026,1,711989,0,0,0,104199,[["2026-01-16",641000]],0,5859818,[["2026-01-16",641000]],71199,-201257,0],[2026,2,742477,36029,0,0,110927,[["2026-02-15",700100]],72024,5977127,[["2026-02-15",700100]],77851,-200702,0],[2026,3,742477,0,0,0,114283,[["2026-03-15",669000]],0,6164887,[["2026-03-15",669000]],74248,-201473,0],[2026,4,852655,110163,23000,0,123051,[["2026-04-16",890000]],0,6383756,[["2026-04-16",890000]],96282,-201937,0],[2026,5,852655,110163,0,0,133421,[["2026-05-19",876000]],-10,6604005,[["2026-05-19",876000]],96282,-211401,0],[2026,6,852655,110163,0,0,140665,[["2026-06-16",867000]],0,6840488,[["2026-06-16",867000]],96282,-211865,0],[2026,7,852655,0,0,0,145702,[["2026-07-16",767500]],0,7071345,[["2026-07-16",767500]],85265,-211975,0],[2026,8,852655,0,0,0,154721,[["2026-08-18",767500]],0,7311221,[["2026-08-18",767500]],85265,-212085,0],[2026,9,852655,0,0,0,157922,[["2026-09-15",768000]],0,7553798,[["2026-09-15",768000]],85265,-212695,0]],"octInt":159989}};
+/* fila: [año, mes, administración, retroactivo, otros, sanción, interés sistema, pagos sistema, rebaja sistema, saldo sistema, pagos corregido, rebaja corregido, saldo corregido, reversión] */
+const $ = (id) => document.getElementById(id);
+const fmt = (v) => "$" + Math.round(Math.abs(v)).toLocaleString("es-CO");
+const pesos = (v) => (v < 0 ? "−" : "") + fmt(v);
+const saldoTxt = (v) => (Math.abs(v) < 1 ? "$0" : v > 0 ? "Debe " + fmt(v) : "A favor " + fmt(v));
+const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const mesC = (a, m) => MESES[m - 1].slice(0, 3) + " " + String(a).slice(2);
+const mesL = (a, m) => MESES[m - 1] + " de " + a;
+const fch = (s) => { const [a, m, d] = s.split("-"); return `${+d}-${MESES[+m - 1].slice(0, 3)}-${a.slice(2)}`; };
+const sum = (xs, f) => xs.reduce((s, x) => s + (f(x) || 0), 0);
+
+const CASO = {
+  "504": { k: "504", nombre: "Juan Carlos Flórez Pardo", trat: "Sr.", col: "--a504", fact: [29973, 145631], gasto: 5853860, int26: 1316162 },
+  "1505": { k: "1505", nombre: "David Escobar Linares", trat: "Sr.", col: "--a1505", fact: [30064, 159989], gasto: 6368907, int26: 1344880 },
+};
+const OPC = [["pendiente", "Pendiente de decidir"], ["abonar", "Se reconoce y se abona a cuotas"], ["devolver", "Se reconoce y se devuelve"], ["no", "No se reconoce"]];
+const PROPUESTA = { d504: "pendiente", d1505: "pendiente" };
+let st = { ...PROPUESTA }, guardada = null, db = null, editor = false;
+
+function calc(ap) {
+  const D = DATOS[ap], R = D.rows, c = CASO[ap];
+  const fila = (r) => ({ a: r[0], m: r[1], adm: r[2], ext: r[3], otros: r[4], san: r[5], cuota: r[2] + r[3] + r[4] + r[5], int: r[6], pS: r[7], redS: r[8], sS: r[9], pM: r[10], redM: r[11], sM: r[12], rev: r[13],
+    desc: r[11] - r[8] - r[13], pagS: sum(r[7], (p) => p[1]), pagM: sum(r[10], (p) => p[1]) });
+  const F = R.map(fila), ult = F[F.length - 1];
+  const sis = ult.sS, sim = ult.sM, depu = sis + D.octInt;
+  const T = { int: sum(F, (x) => x.int), desc: sum(F, (x) => x.desc), pagos: sum(F, (x) => x.pagS - x.pagM), rev: sum(F, (x) => x.rev), ini: D.ini[0] - D.ini[1] };
+  T.desc = sis - sim - T.ini - T.int - T.rev + T.pagos; /* cierra al peso con los saldos de las hojas */
+  T.mesesDesc = F.filter((x) => x.desc > 1000).length;
+  T.tarde = F.filter((x) => x.desc > 1000 && x.pM.length && Math.max(...x.pM.map((p) => +p[0].slice(8))) > 15 && x.pM.every((p) => p[0].slice(0, 7) === `${x.a}-${String(x.m).padStart(2, "0")}`)).map((x) => mesC(x.a, x.m));
+  T.check = T.ini + T.int + T.rev + T.desc - T.pagos - (sis - sim);
+  const anual = {};
+  F.forEach((x) => { const y = (anual[x.a] ||= { a: x.a, n: 0, cuota: 0, int: 0, desc: 0, pag: 0, rev: 0 }); y.n++; y.cuota += x.cuota; y.int += x.int; y.desc += x.desc; y.pag += x.pagM; y.rev += x.rev; });
+  const dec = st["d" + ap], reconoce = dec === "abonar" || dec === "devolver";
+  const queda = reconoce ? sim : 0;
+  return { ap, c, F, sis, sim, depu, T, anual: Object.values(anual), dec, reconoce, queda, octInt: D.octInt };
+}
+
+function puente(R) {
+  const T = R.T, it = [];
+  if (R.ap === "504") {
+    it.push(["Intereses de mora que cobró el sistema", -T.int, `De ${mesL(R.F[0].a, R.F[0].m)} a septiembre de 2026, sobre la diferencia de $210.930 y sobre los descuentos que no se le reconocieron. Con la cuenta corregida no hubo mora.`]);
+    it.push(["Descuentos por pronto pago que no se aplicaron", -T.desc, `${T.mesesDesc} meses en que pagó la cuota con descuento y el sistema se la facturó plena, por la cartera pendiente.`]);
+    if (Math.abs(T.pagos) >= 1) it.push(["Diferencia en el pago de la cuota extraordinaria (9 de octubre de 2022)", T.pagos, "El sistema registró $573.550 y la consignación fue de $573.650."]);
+  } else {
+    it.push(["Reversión de pagos en julio de 2023", -T.rev, "Pagos de 2022 e inicios de 2023 que se habían aplicado al 1505 y correspondían al 505. Ese periodo estaba cubierto por el paz y salvo con corte al 30 de abril de 2023."]);
+    it.push(["Más: pagos del 505 de mayo y junio de 2023 que no se tienen en cuenta", T.pagos, "El sistema los muestra en el 1505 ($590.154 del 8-may-23 y $532.000 del 6-jun-23); la revisión los deja por fuera, igual que los demás pagos del 505."]);
+    it.push(["Más: saldo a favor que el sistema traía a abril de 2023", -T.ini, "Venía de los mismos pagos del 505; la revisión parte de cero, como lo certifica el paz y salvo."]);
+    it.push(["Intereses de mora que cobró el sistema", -T.int, "De julio de 2023 a septiembre de 2026, causados sobre la deuda que dejó la reversión."]);
+    it.push(["Descuentos por pronto pago que no se aplicaron y ajustes menores", -T.desc, `${T.mesesDesc} meses en que pagó la cuota con descuento y el sistema se la facturó plena, neto de un saldo a favor de $218.487 que el sistema aplicó en agosto de 2023.`]);
+  }
+  return it;
+}
+
+function tarjeta(R) {
+  const c = R.c, dec = R.dec;
+  const pill = R.reconoce ? `<span class="pill ok">queda a favor</span>` : dec === "no" ? `<span class="pill">queda en $0</span>` : `<span class="pill">saldo a favor por decidir</span>`;
+  const ajuste = R.reconoce ? `<b class="favor">Abonar ${fmt(-R.sim)}</b>` : `<b>Ninguno</b>`;
+  const sub = { pendiente: `Hoy queda en $0. La revisión arroja un saldo a favor de ${fmt(-R.sim)} que aún no se ha decidido.`, abonar: `El saldo a favor se descuenta de sus próximas cuotas.`, devolver: `El saldo a favor se le devuelve.`, no: `No se reconoce el saldo a favor de ${fmt(-R.sim)} que arroja la revisión.` }[dec];
+  return `<article class="panel res" style="--c:var(${c.col})">
+    <div class="quien"><span class="tag">Apto ${R.ap} T1 · ${c.nombre}</span>${pill}</div>
+    <div><div class="big num ${R.queda < 0 ? "favor" : ""}">${R.queda < 0 ? "A favor " + fmt(R.queda) : "$0"}</div><div class="tenue">${sub}</div></div>
+    <div class="cmp num">
+      <div><small>Sistema antes de depurar</small><b class="deuda">Debe ${fmt(R.depu)}</b></div>
+      <div><small>Depurado en DEPU 1</small><b>${fmt(R.depu)}</b></div>
+      <div><small>Ajuste pendiente</small>${ajuste}</div>
+    </div>
+    <div class="no-pdf" style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px"><button class="btn sec" data-inf="${R.ap}" title="Se abre la impresión: elija «Guardar como PDF»">Informe individual del ${R.ap} (PDF)</button><small class="tenue">Para entregar al ${c.trat} ${c.nombre}: cómo quedó su cuenta y por qué, con la decisión elegida arriba.</small></div>
+  </article>`;
+}
+
+function timeline(R) {
+  const ev = R.ap === "504" ? [
+    ["Ago 2022", "Al día", "Cuota de $968.200; con descuento, $871.380. Pagó $872.000 el 25 de agosto y empezó septiembre sin saldo."],
+    ["Sep 2022", "Sube la cuota y faltan $210.930", "La cuota subió a $1.082.930 ($974.637 con descuento) y se facturó una cuota extraordinaria de $573.650. Consignó $872.000, el valor del mes anterior, y no pagó la extraordinaria. Como no cubrió la cuota con descuento, quedó una diferencia de $210.930."],
+    ["Oct 2022", "Paga la extraordinaria", "Pagó la cuota con descuento ($974.637) y la extraordinaria ($573.650) el 9 de octubre. La diferencia de $210.930 quedó pendiente."],
+    ["Nov 2022 – sep 2026", "Paga a tiempo, pero sin descuento", "Hasta octubre de 2025 pagó cada mes el valor con descuento; desde noviembre de 2025 paga la cuota plena. Como había cartera, el sistema le facturó la cuota plena y la diferencia se fue acumulando con intereses de mora. Un pago de noviembre de 2022 que no se había aplicado se registró después, sin corregir el fondo del problema."],
+    ["Ago 2023", "Saldo a favor de $431.580", "Se registró un anticipo de $431.580. En la revisión se cruza con los $210.930 de septiembre de 2022, y desde ahí la cuenta queda a favor."],
+    ["30 sep 2026", "Depuración", `El sistema mostraba ${fmt(R.sis)} más ${fmt(R.octInt)} de intereses de octubre. Se dieron de baja con el comprobante DEPU 1.`],
+  ] : [
+    ["30 abr 2023", "Paz y salvo", "A solicitud del propietario, la administración de ese momento le expidió paz y salvo con corte al 30 de abril de 2023."],
+    ["Jul 2023", "Reversión de pagos", "Se encontró que varios pagos de 2022 y de inicios de 2023 aplicados al 1505 correspondían al 505. Se reversaron ($3.834.204) y el 1505 quedó con una deuda por cuotas que ya habían quedado cubiertas por el paz y salvo."],
+    ["Jul 2023 – sep 2026", "Paga a tiempo, pero sin descuento", "Siguió pagando cada mes la cuota con descuento. Como el sistema registraba deuda, le facturó la cuota plena y le liquidó intereses de mora todos los meses."],
+    ["30 sep 2026", "Depuración", `El sistema mostraba ${fmt(R.sis)} más ${fmt(R.octInt)} de intereses de octubre. Se dieron de baja con el comprobante DEPU 1.`],
+  ];
+  return ev.map(([w, b, t]) => `<li><span class="w">${w}</span><span class="d"></span><span class="t"><b>${b}</b>${t}</span></li>`).join("");
+}
+
+function htmlPuente(R) {
+  return `<li><b>Saldo en el sistema al 30 de septiembre de 2026</b><b class="deuda">Debe ${fmt(R.sis)}</b></li>` +
+    puente(R).map(([t, v, d]) => `<li><b>${t}</b><b class="${v < 0 ? "favor" : "deuda"}">${v < 0 ? "− " : "+ "}${fmt(v)}</b><span>${d}</span></li>`).join("") +
+    `<li class="tot"><b>Saldo correcto según la revisión</b><b class="favor">A favor ${fmt(R.sim)}</b></li>`;
+}
+
+function tablaAnual(R) {
+  const rev = R.ap === "1505";
+  return `<table class="num"><thead><tr><th>Año</th><th>Meses</th><th>Cuotas facturadas</th><th>Intereses cobrados</th><th>Descuentos no aplicados</th>${rev ? "<th>Reversión</th>" : ""}<th>Pagos del propietario</th></tr></thead><tbody>
+  ${R.anual.map((y) => `<tr><td>${y.a}</td><td>${y.n}</td><td>${fmt(y.cuota)}</td><td class="deuda">${fmt(y.int)}</td><td class="deuda">${fmt(y.desc)}</td>${rev ? `<td>${y.rev ? fmt(y.rev) : "—"}</td>` : ""}<td>${fmt(y.pag)}</td></tr>`).join("")}</tbody>
+  <tfoot><tr><td>Total</td><td>${R.F.length}</td><td>${fmt(sum(R.anual, (y) => y.cuota))}</td><td>${fmt(R.T.int)}</td><td>${fmt(R.T.desc)}</td>${rev ? `<td>${fmt(R.T.rev)}</td>` : ""}<td>${fmt(sum(R.anual, (y) => y.pag))}</td></tr></tfoot></table>
+  <p class="tenue" style="font-size:13px">Pagos que el propietario hizo y que corresponden a su apartamento${rev ? " (sin los del 505)" : ""}. «Descuentos no aplicados» es neto de los ajustes del mes.</p>`;
+}
+
+function tablaDetalle(R) {
+  return `<table class="num det"><thead><tr><th>Mes</th><th>Cuota</th><th>Interés cobrado</th><th>Pagos (fecha y valor)</th><th>Descuento que correspondía</th><th>Saldo sistema</th><th>Saldo corregido</th></tr></thead><tbody>
+  <tr><td>Saldo inicial</td><td></td><td></td><td></td><td></td><td>${pesos(DATOS[R.ap].ini[0])}</td><td>${pesos(DATOS[R.ap].ini[1])}</td></tr>
+  ${R.F.map((x) => { const pag = x.pS.map((p) => `${fch(p[0])} ${fmt(p[1])}`).join("<br>"), extra = x.pagS !== x.pagM ? `<br><span class="tenue">corregido: ${fmt(x.pagM)}</span>` : "";
+    return `<tr class="${x.rev ? "marca" : ""}"><td>${mesC(x.a, x.m)}</td><td>${fmt(x.cuota)}</td><td>${x.int ? fmt(x.int) : "—"}</td><td style="text-align:left">${pag || "—"}${extra}${x.rev ? `<br><b>Reversión ${fmt(x.rev)}</b>` : ""}</td><td>${Math.abs(x.desc) >= 1 ? pesos(x.desc) : "—"}</td><td class="${x.sS > 0 ? "deuda" : ""}">${pesos(x.sS)}</td><td class="${x.sM < 0 ? "favor" : ""}">${pesos(x.sM)}</td></tr>`; }).join("")}
+  </tbody><tfoot><tr><td>Total</td><td>${fmt(sum(R.F, (x) => x.cuota))}</td><td>${fmt(R.T.int)}</td><td></td><td>${fmt(R.T.desc)}</td><td>${pesos(R.sis)}</td><td>${pesos(R.sim)}</td></tr></tfoot></table>`;
+}
+
+function grafico(R) {
+  const css = getComputedStyle(document.documentElement), col = (v) => css.getPropertyValue(v).trim();
+  const W = 900, H = 260, L = 70, Rr = 16, T = 14, B = 30, n = R.F.length;
+  const vals = R.F.flatMap((x) => [x.sS, x.sM]).concat([0]);
+  let max = Math.max(...vals), min = Math.min(...vals);
+  const paso = (() => { const raw = (max - min) / 5, p = Math.pow(10, Math.floor(Math.log10(raw))); for (const k of [1, 2, 2.5, 5, 10]) if (k * p >= raw) return k * p; })();
+  max = Math.ceil(max / paso) * paso; min = Math.floor(min / paso) * paso;
+  const x = (i) => L + (i * (W - L - Rr)) / Math.max(1, n - 1), y = (v) => T + ((max - v) * (H - T - B)) / (max - min);
+  let g = "";
+  for (let v = min; v <= max + 1; v += paso) g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="${col(v === 0 ? "--linea-fuerte" : "--linea")}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="${col("--suave")}">${v === 0 ? "0" : (v / 1e6).toLocaleString("es-CO") + " M"}</text>`;
+  R.F.forEach((f, i) => { if (f.m === 1 || (i === 0 && f.m < 10)) g += `<text x="${x(i)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="${col("--suave")}">${f.m === 1 ? f.a : mesC(f.a, f.m)}</text>`; });
+  const lin = (k, c) => `<polyline fill="none" stroke="${col(c)}" stroke-width="2.4" points="${R.F.map((f, i) => `${x(i).toFixed(1)},${y(f[k]).toFixed(1)}`).join(" ")}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Saldo del sistema frente al saldo corregido, mes a mes">${g}${lin("sS", "--err")}${lin("sM", "--ok")}</svg>`;
+}
+
+function tablaDepu(A) {
+  const filas = A.map((R) => `<tr><td>${R.ap} T1 · ${R.c.nombre}</td><td>${fmt(R.c.gasto)}</td><td>${fmt(R.c.int26)}</td><td><b>${fmt(R.depu)}</b></td></tr>`).join("");
+  return `<table class="num"><thead><tr><th>Unidad</th><th>53151501 Gastos de ejercicios anteriores<br><small>(2022 a 2025)</small></th><th>42100502 Intereses de mora<br><small>(reversión de 2026)</small></th><th>Total dado de baja</th></tr></thead><tbody>${filas}</tbody>
+  <tfoot><tr><td>Total</td><td>${fmt(sum(A, (R) => R.c.gasto))}</td><td>${fmt(sum(A, (R) => R.c.int26))}</td><td>${fmt(sum(A, (R) => R.depu))}</td></tr></tfoot></table>
+  <p class="tenue" style="font-size:13.5px">Contrapartida: 13050501 Cuotas de administración y 13050503 Intereses de mora de cada unidad. Los intereses de 2026 (enero a octubre) se reversan contra el ingreso del año; lo de años anteriores va a gastos de ejercicios anteriores.</p>`;
+}
+
+function pendientes(A) {
+  const L = A.filter((R) => R.reconoce);
+  if (!L.length) return `<p>Con la decisión elegida no queda ningún otro registro: las dos cuentas quedan en $0 desde el 30 de septiembre de 2026. ${A.some((R) => R.dec === "pendiente") ? "Falta decidir si se reconocen los saldos a favor que arroja la revisión." : ""}</p>`;
+  return `<h3>Ajuste pendiente: reconocer el saldo a favor</h3><table class="num"><thead><tr><th>Cuenta</th><th>Tercero</th><th>Débito</th><th>Crédito</th></tr></thead><tbody>
+    ${L.map((R) => `<tr><td>53151501 Gastos de ejercicios anteriores</td><td class="izq">${R.ap} T1 ${R.c.nombre}</td><td>${fmt(R.sim)}</td><td></td></tr><tr><td>28050501 Anticipos y saldos a favor de propietarios</td><td class="izq">${R.ap} T1 ${R.c.nombre}</td><td></td><td>${fmt(R.sim)}</td></tr>`).join("")}
+    </tbody></table><p class="tenue" style="font-size:13.5px">${L.map((R) => `${R.ap}: ${R.dec === "devolver" ? "el saldo a favor se le devuelve (sale de caja " + fmt(R.sim) + ")." : "el saldo a favor se cruza con las próximas cuotas; no sale dinero de caja."}`).join(" ")}</p>`;
+}
+
+const RPH = [
+  ["Ley 675 de 2001, art. 30", "El retardo en el pago de expensas causa intereses de mora de una y media veces el interés bancario corriente."],
+  ["Art. 35, parágrafo 4, y art. 44.6", "Quien pague las expensas dentro de los quince (15) primeros días calendario del mes tiene derecho al descuento por pronto pago que fije la Asamblea (10 %)."],
+  ["Art. 42.3", "Los pagos se aplican primero a multas, sanciones e intereses, y después a las cuotas. La mora causa intereses sobre el capital vencido."],
+  ["Arts. 42.7 y 42.8", "Mientras la unidad esté en mora no se le expide paz y salvo. El paz y salvo certifica que la unidad está al día a la fecha de corte."],
+];
+
+function syncCtl() {
+  document.querySelectorAll(".seg[data-k]").forEach((seg) => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === st[seg.dataset.k]))));
+  const ok = guardada && st.d504 === guardada.d504 && st.d1505 === guardada.d1505;
+  const quien = guardada ? `Decisión de la administración guardada${guardada._por ? " por " + guardada._por : ""}${guardada._fecha ? " el " + new Date(guardada._fecha).toLocaleDateString("es-CO") : ""}.` : "Todavía no hay una decisión guardada sobre los saldos a favor.";
+  $("estado-dec").innerHTML = ok ? `<span class="pill ok">Decisión vigente</span> ${quien}` : `<span class="pill">${guardada ? "Escenario de prueba" : "Sin decisión guardada"}</span> ${guardada ? "Es distinto de la decisión guardada. " : quien + " "}${editor ? "" : "Los cambios no se guardan."}`;
+  $("guardar").hidden = !(editor && db && !ok);
+  $("volver").hidden = !(guardada && !ok);
+}
+function render() {
+  const A = [calc("504"), calc("1505")];
+  syncCtl();
+  $("tarjetas").innerHTML = A.map(tarjeta).join("");
+  for (const R of A) {
+    $("sf" + R.ap).textContent = fmt(R.sim);
+    $("tl" + R.ap).innerHTML = timeline(R);
+    $("h" + R.ap + "a").textContent = "debe " + fmt(R.sis); $("h" + R.ap + "b").textContent = "a favor " + fmt(R.sim);
+    $("pu" + R.ap).innerHTML = htmlPuente(R);
+    $("g" + R.ap).innerHTML = grafico(R);
+    $("an" + R.ap).innerHTML = tablaAnual(R);
+    $("tarde" + R.ap).innerHTML = R.T.tarde.length ? `<b>Para la decisión:</b> en ${R.T.tarde.length} de los ${R.T.mesesDesc} meses con descuento el pago llegó después del día 15 (${R.T.tarde.join(", ")}). La revisión de Contabilidad reconoce el descuento también en esos meses. Si se aplicara estrictamente el plazo del art. 44.6, el resultado cambiaría y la cuenta podría quedar con saldo por pagar.` : `Todos los meses en que la revisión reconoce el descuento se pagaron dentro de los 15 primeros días.`;
+    $("t" + R.ap).innerHTML = tablaDetalle(R);
+    if (Math.abs(R.T.check) > 2) console.warn("No cuadra el puente del " + R.ap, R.T);
+  }
+  $("tdepu").innerHTML = tablaDepu(A);
+  $("pend").innerHTML = pendientes(A);
+  $("rph").innerHTML = RPH.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join("");
+  document.querySelectorAll("[data-inf]").forEach((b) => (b.onclick = () => imprimirInforme(b.dataset.inf)));
+  ajustarAlto();
+}
+document.querySelectorAll(".seg[data-k]").forEach((seg) => { seg.innerHTML = OPC.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join(""); seg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { st[seg.dataset.k] = b.dataset.v; render(); })); });
+$("volver").addEventListener("click", () => { st = { d504: guardada.d504, d1505: guardada.d1505 }; render(); });
+$("guardar").addEventListener("click", async () => {
+  const b = $("guardar"); b.disabled = true; b.textContent = "Guardando…";
+  try {
+    const P = window.parent.EFPH_PERFIL || {}, s504 = calc("504"), s1505 = calc("1505");
+    const dec = { d504: st.d504, d1505: st.d1505, _por: P.nombre || P.email || "", _fecha: new Date().toISOString() };
+    await db.doc("config/caso_504_1505").set({ decision: dec, saldos: { a504: s504.queda, a1505: s1505.queda }, depurado: { a504: s504.depu, a1505: s1505.depu } });
+    guardada = dec; render();
+  } catch (e) { $("estado-dec").textContent = "No se pudo guardar: " + (e.message || e); }
+  b.disabled = false; b.textContent = "Guardar como decisión de la administración";
+});
+
+/* dentro de la app: tema, alto y decisión guardada */
+function padre() { try { return window.parent !== window && window.parent.claude ? window.parent : null; } catch (e) { return null; } }
+function ajustarAlto() { try { if (window.frameElement) window.frameElement.style.height = Math.ceil(document.querySelector(document.body.classList.contains("inf") ? "#informe" : "main").getBoundingClientRect().height) + "px"; } catch (e) {} }
+(async () => {
+  const P = padre();
+  if (P) {
+    const tema = () => { const t = P.document.documentElement.getAttribute("data-theme"); if (t) document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme"); render(); };
+    try { new MutationObserver(tema).observe(P.document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); const t = P.document.documentElement.getAttribute("data-theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+    try {
+      editor = (P.EFPH_PERFIL || {}).rol === "editor";
+      db = await P.claude.use("db");
+      const d = (await db.doc("config/caso_504_1505").get()).data();
+      if (d && d.decision) { guardada = { ...PROPUESTA, ...d.decision }; st = { d504: guardada.d504, d1505: guardada.d1505 }; }
+    } catch (e) { db = null; }
+  }
+  render();
+  if ("ResizeObserver" in window) new ResizeObserver(ajustarAlto).observe(document.body);
+  try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render); } catch (e) {}
+})();
+
+/* PDF de la aclaración completa */
+const decTxt = (ap) => ({ pendiente: "pendiente de decidir", abonar: "se reconoce y se abona a sus próximas cuotas", devolver: "se reconoce y se le devuelve", no: "no se reconoce" }[st["d" + ap]]);
+let temaAntes = null;
+function prepararPdf() {
+  temaAntes = document.documentElement.getAttribute("data-theme");
+  document.documentElement.setAttribute("data-theme", "light");
+  document.body.classList.add("pdf");
+  document.querySelectorAll("details").forEach((d) => (d.open = true));
+  $("dec-resumen").innerHTML = `<b>${guardada && st.d504 === guardada.d504 && st.d1505 === guardada.d1505 ? "Decisión de la administración" : "Escenario de análisis (no corresponde a una decisión guardada)"}.</b> Saldo a favor del 504 (${fmt(calc("504").sim)}): ${decTxt("504")}. Saldo a favor del 1505 (${fmt(calc("1505").sim)}): ${decTxt("1505")}.`;
+  $("pdf-fecha").textContent = "Generado el " + new Date().toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" });
+  render();
+}
+function restaurarPdf() {
+  document.body.classList.remove("pdf");
+  document.querySelectorAll("details").forEach((d) => (d.open = false));
+  if (temaAntes) document.documentElement.setAttribute("data-theme", temaAntes); else document.documentElement.removeAttribute("data-theme");
+  render();
+}
+$("pdf").addEventListener("click", () => {
+  prepararPdf();
+  const t0 = document.title; document.title = "Aclaracion_aptos_504_1505_T1_" + new Date().toISOString().slice(0, 10);
+  setTimeout(() => { try { window.focus(); window.print(); } finally { document.title = t0; restaurarPdf(); } }, 200);
+});
+addEventListener("beforeprint", () => { if (!document.body.classList.contains("pdf") && !document.body.classList.contains("inf")) prepararPdf(); });
+addEventListener("afterprint", () => { if (document.body.classList.contains("pdf")) restaurarPdf(); });
+
+/* Informe individual para entregar a cada propietario */
+function informeHTML(ap) {
+  const R = calc(ap), c = R.c, T = R.T, borrador = !(guardada && st.d504 === guardada.d504 && st.d1505 === guardada.d1505);
+  const hoy = new Date().toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" });
+  const quePaso = ap === "504"
+    ? `<p>En agosto de 2022 su cuenta estaba al día. En septiembre de 2022 la cuota de administración subió de $968.200 a $1.082.930 ($974.637 con el descuento por pronto pago) y se facturó una cuota extraordinaria de $573.650. Ese mes se consignaron $872.000, el valor con descuento del mes anterior, y la cuota extraordinaria se pagó en octubre. Como el pago de septiembre no cubrió la cuota con descuento, quedó una diferencia de <b>$210.930</b>.</p>
+       <p>Desde entonces usted pagó cada mes el valor con descuento (desde noviembre de 2025, la cuota plena). Como la cuenta tenía esa diferencia pendiente, el sistema le facturó la cuota sin descuento y le liquidó intereses de mora, y la deuda creció mes a mes hasta septiembre de 2026.</p>
+       <p>La revisión de Contabilidad mantiene la diferencia de $210.930 de septiembre de 2022, reconoce el descuento en todos los meses que pagó a tiempo y no cobra intereses. En agosto de 2023 se registró un anticipo suyo de $431.580; con él se cubre la diferencia de 2022, y desde ese momento su cuenta queda con saldo a favor.</p>`
+    : `<p>En abril de 2023 usted solicitó paz y salvo, que la administración de ese momento le expidió con corte al <b>30 de abril de 2023</b>.</p>
+       <p>En julio de 2023 se encontró que varios pagos de 2022 y de inicios de 2023 se habían aplicado por error al apartamento 1505 y correspondían al apartamento 505. Esos pagos se reversaron (${fmt(T.rev)}) y se aplicaron al 505. Con esa corrección su cuenta quedó con una deuda por cuotas que ya estaban cubiertas por el paz y salvo.</p>
+       <p>Desde julio de 2023 usted siguió pagando cada mes la cuota con el descuento por pronto pago. Como el sistema registraba deuda, le facturó la cuota sin descuento y le liquidó intereses de mora todos los meses, hasta septiembre de 2026.</p>
+       <p>La revisión de Contabilidad no tiene en cuenta los pagos del 505 ni su reversión, reconoce el descuento en los meses que pagó a tiempo y no cobra intereses.</p>`;
+  const items = puente(R);
+  const causas = `<ul class="puente num"><li><b>Saldo que mostraba el sistema al 30 de septiembre de 2026</b><b class="deuda">Debe ${fmt(R.sis)}</b></li>
+    ${items.map(([t, v, d]) => `<li><b>${t}</b><b class="${v < 0 ? "favor" : "deuda"}">${v < 0 ? "− " : "+ "}${fmt(v)}</b><span>${d}</span></li>`).join("")}
+    <li class="tot"><b>Saldo correcto según la revisión</b><b class="favor">A favor ${fmt(R.sim)}</b></li></ul>`;
+  const queda = R.queda < 0 ? `con saldo a favor de ${fmt(R.queda)}` : "en $0";
+  const sigue = {
+    pendiente: `<li>Su cuenta quedó en <b>$0</b> al 30 de septiembre de 2026: se retiraron todos los intereses y las diferencias que mostraba el sistema.</li><li>El saldo a favor de ${fmt(R.sim)} que arroja la revisión está en estudio de la administración; se le informará la decisión por escrito.</li>`,
+    abonar: `<li>Su cuenta quedó en $0 al 30 de septiembre de 2026 y se le reconoce un saldo a favor de <b>${fmt(R.sim)}</b>, que se descontará de sus próximas cuotas hasta agotarse.</li>`,
+    devolver: `<li>Su cuenta quedó en $0 al 30 de septiembre de 2026 y se le reconoce un saldo a favor de <b>${fmt(R.sim)}</b>, que se le devolverá. Para el pago, indique por escrito la cuenta bancaria a nombre del propietario.</li>`,
+    no: `<li>Su cuenta quedó en <b>$0</b> al 30 de septiembre de 2026: se retiraron todos los intereses y las diferencias que mostraba el sistema.</li>`,
+  }[R.dec];
+  return `<article class="inf-doc" style="--c:var(${c.col})">
+    <div class="inf-cab"><div class="ent">Agrupación Reserva del Mar P.H.<small>NIT 900.890.315-7 · Santa Marta</small></div><div class="fch">${hoy}<br>Corte: 30 de septiembre de 2026</div></div>
+    ${borrador ? `<div class="inf-borr">BORRADOR · la decisión sobre el saldo a favor no corresponde a una decisión guardada de la administración</div>` : ""}
+    <div><span class="eyebrow">Informe individual de su cuenta</span><h1>Apartamento ${ap} · Torre 1: revisión de su estado de cuenta</h1></div>
+    <div class="inf-para"><b>Propietario</b><span>${c.nombre}</span><b>Unidad</b><span>Apartamento ${ap}, Torre 1</span></div>
+    <div class="inf-res"><div class="tenue">Resultado de la revisión</div><div class="big num ${R.queda < 0 ? "favor" : ""}">Su cuenta queda ${queda}</div>
+      <div class="cmp num"><div><small>Lo que mostraba el sistema</small><b class="deuda">Debe ${fmt(R.depu)}</b></div><div><small>Valor retirado</small><b>${fmt(R.depu)}</b></div><div><small>Saldo según la revisión</small><b class="favor">A favor ${fmt(R.sim)}</b></div></div></div>
+    <h2>1. En resumen</h2>
+    <p>Contabilidad revisó mes a mes su estado de cuenta desde ${ap === "504" ? "agosto de 2022" : "mayo de 2023"}. Usted pagó cada mes la cuota con el descuento por pronto pago, pero el sistema se la facturó sin descuento y le liquidó intereses de mora por ${ap === "504" ? "una diferencia de septiembre de 2022" : "la reversión de pagos de julio de 2023"}. Al corregir la cuenta se retiraron ${fmt(T.int)} de intereses y se reconocieron ${fmt(T.desc)} de descuentos. El saldo de ${fmt(R.depu)} que mostraba el sistema (incluidos ${fmt(R.octInt)} de intereses de octubre de 2026) se retiró de su cuenta el 30 de septiembre de 2026.</p>
+    <h2>2. Qué pasó</h2>${quePaso}
+    <h2>3. Cada valor que cambia y por qué</h2>${causas}
+    <h2>4. Año por año</h2>${tablaAnual(R)}
+    <h2>5. Qué sigue</h2><ul>${sigue}<li>Las cuotas de octubre de 2026 en adelante se facturan normalmente, con el descuento por pronto pago si paga dentro de los 15 primeros días.</li><li>Si tiene observaciones sobre este informe, puede presentarlas por escrito a la administración dentro de los diez (10) días hábiles siguientes a su recibo.</li></ul>
+    <h2>6. Qué dice el reglamento</h2><table class="rph"><tbody>${RPH.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join("")}</tbody></table>
+    <h2>7. Detalle mes a mes</h2>${tablaDetalle(R)}
+    <div class="inf-cierre">
+      <p class="tenue">Fuente: estado de cuenta de World Office y revisión mes a mes realizada por Contabilidad. Registro contable: comprobante DEPU 1 del 30 de septiembre de 2026.</p>
+      <p>Atentamente,</p>
+      <div class="inf-firma"><b>Administración</b><span class="tenue">Agrupación Reserva del Mar P.H. · NIT 900.890.315-7</span></div>
+    </div>
+  </article>`;
+}
+let infPagina = null;
+function imprimirInforme(ap) {
+  temaAntes = document.documentElement.getAttribute("data-theme");
+  document.documentElement.setAttribute("data-theme", "light");
+  $("informe").innerHTML = informeHTML(ap);
+  document.body.classList.add("inf");
+  infPagina = document.createElement("style");
+  infPagina.textContent = `@page{size:letter;margin:12mm 12mm 14mm;@bottom-center{content:"Informe individual · Apto ${ap} T1 · Agrupación Reserva del Mar P.H. · página " counter(page) " de " counter(pages);font:8pt "Source Sans 3",sans-serif;color:#777}}`;
+  document.head.appendChild(infPagina);
+  const t0 = document.title; document.title = `Informe_apto_${ap}_T1_corte_2026-09-30`;
+  setTimeout(() => { try { window.focus(); window.print(); } finally { document.title = t0; restaurarInforme(); } }, 200);
+}
+function restaurarInforme() {
+  document.body.classList.remove("inf");
+  $("informe").innerHTML = "";
+  if (infPagina) { infPagina.remove(); infPagina = null; }
+  if (temaAntes) document.documentElement.setAttribute("data-theme", temaAntes); else document.documentElement.removeAttribute("data-theme");
+  render();
+}
+</script>
+</body>
+</html>
