@@ -4490,6 +4490,18 @@ function aclVisual(src) {
   return aH("section", { className: "panel sin-pad", style: { overflow: "hidden" } },
     aH("iframe", { src, title: "Explicación visual del caso", style: { width: "100%", minHeight: "900px", border: 0, display: "block" } }));
 }
+/* Páginas de explicación visual disponibles. "auto": se muestran solas cuando la aclaración tiene una partida de esas unidades. */
+var ACL_VISUALES = [
+  { src: "caso-824-1124.html", t: "Aptos 824 y 1124 T2 (coeficientes y sanción)", auto: null },
+  { src: "caso-504-1505.html", t: "Aptos 504 y 1505 T1 (depuración de cartera)", auto: /\b(504|1505)\s*-?\s*T(orre)?\s*1\b/i },
+];
+function aclVisuales(a) {
+  if (Array.isArray(a.visuales)) return a.visuales;
+  let L = a.visual ? [a.visual] : [], txt = (a.partidas ?? []).map(p => `${p.tercero ?? ""} ${p.concepto ?? ""}`).join(" | ");
+  for (const v of ACL_VISUALES) v.auto && v.auto.test(txt) && !L.includes(v.src) && L.push(v.src);
+  return L;
+}
+function aclVisualesVista(a) { let L = aclVisuales(a); return L.length ? aH(Ve.Fragment, null, ...L.map(src => aH(Ve.Fragment, { key: src }, aclVisual(src)))) : null; }
 var aclNueva = (anio, mes) => ({ id: "a" + Date.now().toString(36), anio, mes, fecha: "", titulo: "", nota: "6.0", revelar: true, documento: "", soporte: "", descripcion: "", tratamiento: "", sustento: "", partidas: [], movimientos: [], observaciones: [], anexos: [], estado: "Borrador", creadoEn: new Date().toISOString() });
 
 /* Reclasificación en el ERI: los movimientos de resultado (clases 4 a 7) de las aclaraciones marcadas
@@ -4841,7 +4853,7 @@ function AclEditor({ a: a0, ses, notificar, soloLectura, nombreCta, onCerrar, on
   let quitarAnexo = async x => { if (!confirm(`\xBFQuitar el soporte ${x.archivo}?`)) return; await aclBorrarPdf(ses, x); set("anexos", a.anexos.filter(y => y.id !== x.id)); };
   let campo = (et, el, id) => aH("label", { className: "campo", htmlFor: id }, aH("span", null, et), el);
   return aH(Ve.Fragment, null,
-    a.visual && aclVisual(a.visual),
+    aclVisualesVista(a),
     aH("section", { className: "panel" },
       aH("div", { className: "panel-tit" }, aH("h2", null, a.titulo || "Nueva aclaraci\xF3n"),
         aH("div", { className: "acciones" },
@@ -4857,6 +4869,8 @@ function AclEditor({ a: a0, ses, notificar, soloLectura, nombreCta, onCerrar, on
         campo("Se revela en", aH("select", { id: "acl-nota", value: a.nota || "6.0", disabled: ro, onChange: e => set("nota", e.target.value) }, ACL_NOTAS.map(([v, n]) => aH("option", { key: v, value: v }, n))), "acl-nota"),
         campo("Estado", aH("select", { id: "acl-est", value: a.estado || "Borrador", disabled: ro, onChange: e => set("estado", e.target.value) }, ["Borrador", "Enviada a Revisor\xEDa Fiscal", "Con observaciones de Revisor\xEDa", "Revisada por Revisor\xEDa"].map(v => aH("option", { key: v, value: v }, v))), "acl-est")),
       aH("label", { className: "check espacio" }, aH("input", { type: "checkbox", checked: a.revelar !== false, disabled: ro, onChange: e => set("revelar", e.target.checked) }), " Revelar en las notas a los estados financieros"),
+      aH("div", { className: "check espacio", style: { display: "flex", flexWrap: "wrap", gap: "4px 18px", alignItems: "center" } }, aH("span", { className: "tenue" }, "Explicaci\xF3n visual del caso:"),
+        ACL_VISUALES.map(v => { let L = aclVisuales(a); return aH("label", { key: v.src, className: "check" }, aH("input", { type: "checkbox", checked: L.includes(v.src), disabled: ro, onChange: e => set("visuales", e.target.checked ? [...L.filter(x => x !== v.src), v.src] : L.filter(x => x !== v.src)) }), " ", v.t); })),
       aH("label", { className: "check" }, aH("input", { type: "checkbox", checked: a.reclasificarEri === true, disabled: ro, onChange: e => set("reclasificarEri", e.target.checked) }), " Presentar sus ingresos y gastos en el ERI como no presupuestados (otros resultados integrales)"),
       a.reclasificarEri === true && (() => { let cs = [...new Set((a.movimientos ?? []).map(x => String(x.cuenta || "").trim()).filter(c => c && "4567".includes(c[0]) && !((a.movimientos ?? []).filter(x => x.cuenta === c).reduce((t, x) => t + (+x.credito || 0) - (+x.debito || 0), 0) < 0 && c[0] === "4")))].sort(); if (!cs.length) return null; let ex = a.excluirEri ?? [];
         return aH("div", { className: "nota-ro", style: { marginLeft: "1.6rem" } }, aH("div", { className: "tenue" }, "Cuentas que se presentan como no presupuestadas (desmarque las que son ordinarias):"),
@@ -10166,7 +10180,7 @@ function EfAclDetalle({ a, onCerrar, descargar, gen }) {
         efH("div", { className: "kpi" }, efH("span", null, "Por pagar dados de baja"), efH("b", null, n8(t.pasivo))),
         efH("div", { className: "kpi" + (t.efecto < 0 ? " ef-b-err" : "") }, efH("span", null, "Efecto en el excedente del año"), efH("b", null, n8(t.efecto)))),
       efH("div", { className: "acciones espacio" }, efH("span", { className: "tenue" }, "Descargar:"), btn("consejo", "Informe al Consejo (PDF)", !0), btn("pdf", "Relación con soportes (PDF)"), btn("xlsx", "Excel"))),
-    a.visual && aclVisual(a.visual),
+    aclVisualesVista(a),
     efH("section", { className: "panel ef-lectura-txt" }, efH("h2", null, "Resumen"), ...efParrafos(c.resumen || a.descripcion)),
     (() => { let Q = aclCuadros(a); if (!Q.cobrar.L.length && !Q.pagar.L.length) return null;
       let tb = (tit, q) => q.L.length > 0 && efH("div", { className: "ef-grupo" }, efH("h3", { className: "ef-sub" }, tit),
