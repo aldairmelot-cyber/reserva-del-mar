@@ -8471,6 +8471,25 @@ async function cmGuardarPdf(ses, id, file) {
   return { id: pid, archivo: file.name, partes: n, bytes: u.length, cargadoEn: new Date().toISOString() };
 }
 async function cmBorrarPdf(ses, x) { if (x) for (let i = 0; i < x.partes; i++) await ses.store.del(`comunicados_pdf/${x.id}-${i}`).catch(() => {}); }
+/* Visor del PDF dentro de la app: las ventanas emergentes se bloquean en la app instalada y en algunos navegadores. */
+function cmVisorPdf(u, nombre, descargar) {
+  let url = URL.createObjectURL(new Blob([u], { type: "application/pdf" }));
+  let v = document.createElement("div");
+  v.setAttribute("role", "dialog"); v.setAttribute("aria-label", nombre);
+  v.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(15,16,20,.72);display:flex;flex-direction:column;padding:16px";
+  let barra = document.createElement("div");
+  barra.style.cssText = "display:flex;gap:8px;align-items:center;background:#fff;padding:8px 12px;border-radius:8px 8px 0 0;font:14px Arial,sans-serif";
+  let t = document.createElement("b"); t.textContent = nombre; t.style.flex = "1";
+  let b1 = document.createElement("button"); b1.type = "button"; b1.className = "btn btn-primario"; b1.textContent = "Descargar PDF"; b1.onclick = descargar;
+  let b2 = document.createElement("button"); b2.type = "button"; b2.className = "btn"; b2.textContent = "Cerrar ✕";
+  let cerrar = () => { v.remove(); URL.revokeObjectURL(url); document.removeEventListener("keydown", esc); };
+  let esc = e => { if (e.key === "Escape") cerrar(); };
+  b2.onclick = cerrar; document.addEventListener("keydown", esc);
+  barra.append(t, b1, b2);
+  let f = document.createElement("iframe"); f.src = url; f.title = nombre;
+  f.style.cssText = "flex:1;border:0;background:#fff;border-radius:0 0 8px 8px;width:100%";
+  v.append(barra, f); document.body.appendChild(v);
+}
 async function cmLeerPdf(ses, c) {
   if (c.pdf) {
     let b = "";
@@ -8639,12 +8658,11 @@ function CmSeccion({ ses, notificar, soloLectura, entidad }) {
     setGuardados(v => (v ?? []).filter(y => y.id !== c.id)); setSel(null); notificar("ok", "Comunicación quitada.");
   };
   let abrir = async (c, descargar) => {
-    let w = descargar ? null : window.open("", "_blank");
     try {
       setOc(c.id); let u = await cmLeerPdf(ses, c), nombre = `${cmNumero(c)}.pdf`;
-      if (descargar || !w) await BL(ses, nombre, u, notificar);
-      else { let url = URL.createObjectURL(new Blob([u], { type: "application/pdf" })); w.location.href = url; setTimeout(() => URL.revokeObjectURL(url), 600000); }
-    } catch (e) { if (w) w.close(); notificar("error", "No se pudo abrir la comunicación: " + (e?.message ?? e)); }
+      if (descargar) { await BL(ses, nombre, u, notificar); notificar("ok", `Se descargó ${nombre}. Búsquelo en la carpeta Descargas.`); }
+      else cmVisorPdf(u, nombre, () => BL(ses, nombre, u, notificar).then(() => notificar("ok", `Se descargó ${nombre}. Búsquelo en la carpeta Descargas.`)));
+    } catch (e) { notificar("error", "No se pudo abrir la comunicación: " + (e?.message ?? e)); }
     setOc(null);
   };
   let guardarImp = async imp => {
