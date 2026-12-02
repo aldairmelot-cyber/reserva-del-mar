@@ -1062,13 +1062,13 @@ function ppCalc(base, cfgIn) {
   let facMan = ao25 > 0 ? ao26 / ao25 : 1, faltan = 12 - nM, manProy = man.e26 + (faltan > 0 ? (faltan >= 2 ? nd25 * facMan : (m25[12] || 0) * facMan) : 0);
   let pctDe = (crit, p) => crit === "ipc" ? ipc : crit === "sml" ? sml : crit === "sin" ? 0 : (+p || 0) / 100;
   let fila = x => {
-    let f = cfg.filas?.[x.c] ?? {}, e26p = proy(x), b = f.b ?? (x.p26 > 0 ? "p26" : "val");
+    let f = cfg.filas?.[x.c] ?? {}, e26p = proy(x), apl = f.apl !== !1, alt = !!f.dest && !apl, b = alt ? (x.p26 > 0 ? "p26" : "e26") : f.b ?? (x.p26 > 0 ? "p26" : "val");
     let bv = b === "p26" ? x.p26 : b === "e26" ? e26p : b === "r25" ? x.r25 : Math.round(+f.v || 0);
     let nota = f.nota ?? (x.unidas ? `Une el ítem 901, el ítem 902 y las cuentas ${x.unidas.filter(u => !/^5160\d{4}/.test(u)).map(u => u.split(" ")[0]).join(", ")}, donde World Office registra la depreciación mensual.` : x.p26 > 0 ? "" : "No estaba en el presupuesto 2026: se deja en cero; cámbielo si debe presupuestarse.");
-    let crit = f.c ?? ppCriterioDef(x), pct = b === "val" ? 0 : crit === "dos" ? (1 + (+f.p || 0) / 100) * (1 + (+f.p2 || 0) / 200) - 1 : pctDe(crit, f.p);
+    let crit = alt ? ppCriterioDef(x) : f.c ?? ppCriterioDef(x), pct = b === "val" ? 0 : crit === "dos" ? (1 + (+f.p || 0) / 100) * (1 + (+f.p2 || 0) / 200) - 1 : pctDe(crit, f.p);
     let fuera = ppEsExAnt(x.c) && !cfg.exAnt;
     fuera && (nota = "Ejercicio anterior: no se incluye en el presupuesto 2027. Para incluirlo, marque «Incluir ingresos y gastos de ejercicios anteriores».");
-    return { ...x, e26p, b, bv, crit, pct, p: f.p, p2: f.p2, v: f.v, soporte: f.soporte ?? null, v27: fuera ? 0 : ppR(bv * (1 + pct)), nota, dest: !!f.dest && !fuera, porque: String(f.porque ?? "").trim(), exAnt: ppEsExAnt(x.c), fuera };
+    return { ...x, e26p, b, bv, crit, pct, p: f.p, p2: f.p2, v: f.v, soporte: f.soporte ?? null, v27: fuera ? 0 : ppR(bv * (1 + pct)), nota, dest: !!f.dest && !fuera, apl, vProp: f.b === "val" ? Math.round(+f.v || 0) : null, porque: String(f.porque ?? "").trim(), exAnt: ppEsExAnt(x.c), fuera };
   };
   let gastos = base.items.filter(x => /^5/.test(x.c) && (x.p26 || x.e26)).map(fila);
   let otros = base.items.filter(x => /^4/.test(x.c) && ![PP_CUOTAS, PP_FONDO, PP_MAN, PP_DESC].includes(x.c) && (x.p26 || x.e26)).map(fila);
@@ -1281,13 +1281,15 @@ function ppOpcionesPanel(h, M, base, cfg, guardar, soloLectura) {
 var ppSig = v => v == null || !isFinite(v) ? "—" : (v > 0.0005 ? "+" : "") + ppPct(v);
 var ppFmt = (v, f) => typeof v === "string" ? v : v == null || (typeof v === "number" && !isFinite(v)) ? "—" : f === "pct" ? ppSig(v) : f === "n" ? Math.round(v).toLocaleString("es-CO") : f === "txt" ? v : pe(v);
 /* tabla genérica del presupuesto. enc: filas de encabezado [[texto, colSpan, clase]]; filas: {t, h, s, r, c:[celdas], f, cc:[clases], on, sub, nota} */
+/* texto del rubro resaltado: si la propuesta no se aplica, el presupuesto sigue con la base y el IPC */
+var ppDestTxt = x => x.apl ? x.porque : `Propuesta no aplicada: se presupuesta ${ppP(x.v27)} (base ${x.b === "p26" ? "presupuesto 2026" : "ejecución 2026"} + ${PP_CRIT[x.crit] ?? x.crit})${x.vProp ? `; la propuesta era ${ppP(x.vProp)}` : ""}. ${x.porque}`.trim();
 function ppTab(h, enc, filas, cls) {
   let n = enc[0].reduce((a, c) => a + (c[1] || 1), 0);
   return h("div", { className: "tabla-scroll" }, h("table", { className: "pp-t " + (cls || "") },
     h("thead", null, enc.map((r, i) => h("tr", { key: i }, r.map((c, j) => h("th", { key: j, colSpan: c[1] || 1, rowSpan: c[3] || 1, className: c[2] ?? (i === 0 && j === 0 ? "" : "a-right") }, c[0]))))),
     h("tbody", null, filas.map((f, k) => f.h ? h("tr", { key: k, className: "pp-g" }, h("td", { colSpan: n }, f.t)) :
       h("tr", { key: k, className: [f.r ? "pp-r" : f.s ? "pp-s" : "", f.on ? "pp-click" : "", f.sub ? "pp-sub" : "", f.dest ? "pp-dest" : ""].join(" "), onClick: f.on },
-        h("td", null, f.t, f.nota ? h("div", { className: f.dest ? "pp-dest-nota" : "tenue" }, f.dest ? "▲ " + f.nota : f.nota) : null),
+        h("td", null, f.t, f.nota ? f.dest ? h("details", { className: "pp-dest-nota", open: !0, onClick: e => e.stopPropagation() }, h("summary", null, f.destTit || "▲ Por qué cambia este rubro"), f.nota) : h("div", { className: "tenue" }, f.nota) : null),
         ...f.c.map((v, j) => h("td", { key: j, className: "num " + (f.cc?.[j] ?? "a-right") }, v !== null && typeof v === "object" ? v : ppFmt(v, f.f))))))));
 }
 /* encabezado [anual | mensual] por columna de valores */
@@ -1316,7 +1318,8 @@ var PP_CSS = `
 .pp-t tr.pp-click{cursor:pointer}.pp-t tr.pp-click:hover td{background:var(--acento-suave)}
 .pp-t tr.pp-sub td{font-size:13px}.pp-t tr.pp-sub td:first-child{padding-left:30px}
 .pp-t tr.pp-dest td{background:#fff3cd;color:#3d2e00}.pp-t tr.pp-dest td:first-child{box-shadow:inset 4px 0 #e0a020}
-.pp-dest-nota{margin-top:4px;font-size:12.5px;font-weight:600;color:#8a5a00;line-height:1.4;white-space:normal;max-width:520px}
+.pp-dest-nota{margin-top:4px;font-size:12.5px;font-weight:600;color:#8a5a00;line-height:1.4;white-space:normal;max-width:520px}.pp-dest-nota summary{cursor:pointer;font-weight:700;list-style:revert}.pp-dest-nota:not([open]) summary{opacity:.85}
+.pp-apl{display:inline-flex;gap:5px;align-items:center;font-weight:700;color:#8a5a00;margin-right:8px;white-space:nowrap}
 .pp-t select{max-width:150px}
 .pp-res td:first-child{min-width:300px}
 .pp-nota{font-size:13px;color:var(--suave);margin:10px 0 0;line-height:1.5}
@@ -1415,8 +1418,8 @@ function PpPresentacion({ base, cfg0, entidad, guardar, soloLectura, onCerrar })
   S.push({ t: "Gastos 2027", nota: `Los gastos suben ${ppxPct(M.G / M.G26 - 1)}. Toque un grupo para ver sus rubros y con qué índice sube cada uno.`, el: (() => {
     let G = [...M.grupos].sort((a, b) => b.v27 - a.v27), F = [];
     for (const g of G) {
-      F.push({ t: (abierto === g.g ? "▾ " : "▸ ") + ppxCap(g.n), dest: g.filas.some(x => x.dest), nota: abierto === g.g ? null : g.filas.filter(x => x.dest && x.porque).map(x => x.porque).join(" · ") || null, c: [g.p26, g.v27, g.v27 / 12, ppSig(g.p26 ? g.v27 / g.p26 - 1 : null)], cc: [, , "a-right pp-m"], on: () => setAb(abierto === g.g ? null : g.g), s: abierto === g.g });
-      if (abierto === g.g) for (const x of [...g.filas].sort((a, b) => b.v27 - a.v27)) F.push({ t: ppxCap(x.n), sub: 1, dest: x.dest, nota: x.dest && x.porque ? x.porque : x.b === "val" ? "Valor fijo" : `Sube con ${PP_CRIT[x.crit] ?? x.crit} (${ppPct(x.pct, 2)})`, c: [x.p26, x.v27, x.v27 / 12, x.p26 ? ppSig(x.v27 / x.p26 - 1) : "nuevo"], cc: [, , "a-right pp-m"] });
+      F.push({ t: (abierto === g.g ? "▾ " : "▸ ") + ppxCap(g.n), dest: g.filas.some(x => x.dest), nota: abierto === g.g ? null : g.filas.filter(x => x.dest).map(ppDestTxt).filter(Boolean).join(" · ") || null, c: [g.p26, g.v27, g.v27 / 12, ppSig(g.p26 ? g.v27 / g.p26 - 1 : null)], cc: [, , "a-right pp-m"], on: () => setAb(abierto === g.g ? null : g.g), s: abierto === g.g });
+      if (abierto === g.g) for (const x of [...g.filas].sort((a, b) => b.v27 - a.v27)) F.push({ t: ppxCap(x.n), sub: 1, dest: x.dest, nota: x.dest ? ppDestTxt(x) : x.b === "val" ? "Valor fijo" : `Sube con ${PP_CRIT[x.crit] ?? x.crit} (${ppPct(x.pct, 2)})`, c: [x.p26, x.v27, x.v27 / 12, x.p26 ? ppSig(x.v27 / x.p26 - 1) : "nuevo"], cc: [, , "a-right pp-m"] });
     }
     F.push({ t: "TOTAL GASTOS DE FUNCIONAMIENTO", r: 1, c: [M.G26, M.G, M.G / 12, ppSig(M.G / M.G26 - 1)], cc: [, , "a-right pp-m"] });
     return h(Ve.Fragment, null, ...encab("¿En qué se gasta?", "Los gastos de 2027", `${ppP(M.G)} en el año, ${ppP(M.G / 12)} al mes (${ppxPct(M.G / M.G26 - 1)} frente al presupuesto 2026). Toque un grupo para ver el detalle.`),
@@ -1541,7 +1544,7 @@ function ppDoc(M, base, config) {
   let secRes = { id: "pp_res", nombre: "Resumen mensual", titulo: "PRESUPUESTO DE INGRESOS Y GASTOS 2027 · RESUMEN", subtitulos: s(`${nO} opciones de financiación · cifras mensuales en pesos`), orientacion: "portrait", bloques: [
     { tipo: "parrafo", estilo: "normal", texto: `El presupuesto de gastos de funcionamiento 2027 asciende a ${ppP(M.G)} anuales (${ppP(M.G / 12)} mensuales), con una variación de ${ppSig(M.G / M.G26 - 1)} frente al presupuesto aprobado 2026. Se financia con las expensas comunes ordinarias, liquidadas según el coeficiente de copropiedad (Ley 675 de 2001, art. 29; reglamento de propiedad horizontal, art. 38), con los ingresos por control de acceso (manillas) y con los demás ingresos ordinarios. Cada opción fija el incremento de los gastos indexados al salario mínimo, el de los gastos indexados al IPC y el de la tarifa de la manilla; la expensa ordinaria se determina por diferencia. La cuota del fondo de imprevistos (Ley 675 de 2001, art. 35) se presenta por separado: no constituye gasto, corresponde al excedente del ejercicio y se traslada al patrimonio.` },
     { tipo: "tabla", cabecera: !0, columnas: [col("CONCEPTO (VALORES MENSUALES)", 100 - wR * (1 + nO), "left"), col("2026 VIGENTE", wR), ...M.ops.map((o, i) => col(`OPCIÓN ${i + 1}`, wR))], filas: ppResumen(M, base).map(f => fila(f, f.h ? [0, ...M.ops] : f.v)) },
-    ...M.gastos.filter(x => x.dest).map(x => ({ tipo: "parrafo", estilo: "normal", texto: `Incremento destacado · ${ppxCap(x.n)}: pasa de ${ppP(x.p26 || x.e26p)} a ${ppP(x.v27)} en el año (${ppP(x.v27 / 12)} al mes${x.p26 ? `; ${ppSig(x.v27 / x.p26 - 1)}` : ""}).${x.porque ? " " + x.porque : ""}` })),
+    ...M.gastos.filter(x => x.dest).map(x => ({ tipo: "parrafo", estilo: "normal", texto: x.apl ? `Incremento destacado · ${ppxCap(x.n)}: pasa de ${ppP(x.p26 || x.e26p)} a ${ppP(x.v27)} en el año (${ppP(x.v27 / 12)} al mes${x.p26 ? `; ${ppSig(x.v27 / x.p26 - 1)}` : ""}).${x.porque ? " " + x.porque : ""}` : `${ppxCap(x.n)} · ${ppDestTxt(x)}` })),
     ...M.ops.map(o => ({ tipo: "parrafo", estilo: "normal", texto: ppOpTexto(M, o) })),
     { tipo: "parrafo", estilo: "h3", texto: "Supuestos del cálculo" },
     { tipo: "tabla", cabecera: !0, columnas: [col("SUPUESTO", 72, "left"), col("VALOR", 28)], filas: supu.map(([a, b]) => ({ estilo: "detalle", celdas: [or(a), or(b)] })) }] };
@@ -1555,7 +1558,7 @@ function ppDoc(M, base, config) {
     for (const x of g.filas) {
       let A = x.dest ? { fondo: "ambar", bold: !0 } : {};
       filasG.push({ estilo: "detalle", celdas: [or(x.n, A), er(x.p26, A), er(x.e26p, A), or(x.b === "val" ? "Valor fijo" : PP_CRIT[x.crit], A), or(x.b === "val" ? (x.p26 ? ppSig(x.v27 / x.p26 - 1) : "") : ppPct(x.pct), A), er(x.v27, A), er(x.v27 / 12, A)] });
-      if (x.dest && x.porque) filasG.push({ estilo: "italica", indent: !0, celdas: [or("▲ " + x.porque, { italic: !0, fondo: "ambar" }), ...Array(6).fill(or("", { fondo: "ambar" }))] });
+      if (x.dest && ppDestTxt(x)) filasG.push({ estilo: "italica", indent: !0, celdas: [or("▲ " + ppDestTxt(x), { italic: !0, fondo: "ambar" }), ...Array(6).fill(or("", { fondo: "ambar" }))] });
     }
     filasG.push({ estilo: "subtotal", celdas: [or("Total " + g.n.toLowerCase()), er(g.p26), er(g.e26p), or(""), or(g.p26 ? ppSig(g.v27 / g.p26 - 1) : ""), er(g.v27), er(g.v27 / 12)] });
   }
@@ -1806,12 +1809,13 @@ function PpPantalla({ ses, config, notificar, soloLectura }) {
     let ctlCrit = x.b !== "val" ? h("span", null, h("select", { value: x.crit, onChange: e => setF(x.c, "c", e.target.value) }, Object.entries(PP_CRIT).map(([k, t]) => h("option", { key: k, value: k }, t))), (x.crit === "otro" || x.crit === "dos") && h("span", null, x.crit === "dos" ? " enero " : " ", num(x.p, v => setF(x.c, "p", v), 70), " %"), x.crit === "dos" && h("span", null, " julio ", num(x.p2, v => setF(x.c, "p2", v), 70), " %")) : "";
     if (!edit && rowEd === x.c) return [...c, h("div", { style: { display: "grid", gap: 6, minWidth: 260 } }, h("div", null, h("span", { className: "tenue" }, "Base: "), ctlBase), h("div", null, h("span", { className: "tenue" }, "Sube con: "), ctlCrit), h("label", { style: { display: "flex", gap: 6, alignItems: "center" } }, h("input", { type: "checkbox", checked: !!x.dest, onChange: e => setF(x.c, "dest", e.target.checked) }), "Resaltar en el presupuesto"), x.dest && h("textarea", { rows: 3, defaultValue: x.porque, placeholder: "Por qué sube (sale resaltado en la pantalla, la presentación y el PDF para la Asamblea)", onBlur: e => e.target.value !== x.porque && setF(x.c, "porque", e.target.value) }), h("button", { type: "button", className: "btn btn-sm btn-primario", style: { justifySelf: "start" }, onClick: () => setRowEd(null) }, "Listo")), sop];
     let cambiar = !soloLectura && h("button", { type: "button", className: "btn btn-sm", style: { marginLeft: 6 }, title: "Cambiar la base o el incremento de este rubro", onClick: () => setRowEd(x.c) }, "✎ Cambiar");
-    if (!edit) return [...c, h("span", null, x.b === "val" ? "Valor fijo" : x.crit === "dos" ? `${PP_BASES[x.b]} + ${ppPct((+x.p || 0) / 100, 2)} en enero y ${ppPct((+x.p2 || 0) / 100, 2)} más desde julio` : x.crit === "otro" ? `${PP_BASES[x.b]} + ${ppPct(x.pct, 2)} (propuesta)` : `${PP_BASES[x.b]} + ${PP_CRIT[x.crit] ?? x.crit} ${ppPct(x.pct, 2)}`, cambiar), sop];
-    return [...c, ctlBase, ctlCrit, sop];
+    let aplCtl = x.dest && h("label", { className: "pp-apl", title: "Desmarque si la Asamblea no aprueba la propuesta: el rubro vuelve a calcularse con la base y el IPC, sin perder la propuesta." }, h("input", { type: "checkbox", checked: x.apl, disabled: soloLectura, onChange: e => setF(x.c, "apl", e.target.checked) }), "Aplicar propuesta");
+    if (!edit) return [...c, h("span", null, aplCtl, x.b === "val" ? "Valor fijo" : x.crit === "dos" ? `${PP_BASES[x.b]} + ${ppPct((+x.p || 0) / 100, 2)} en enero y ${ppPct((+x.p2 || 0) / 100, 2)} más desde julio` : x.crit === "otro" ? `${PP_BASES[x.b]} + ${ppPct(x.pct, 2)} (propuesta)` : `${PP_BASES[x.b]} + ${PP_CRIT[x.crit] ?? x.crit} ${ppPct(x.pct, 2)}`, cambiar), sop];
+    return [...c, x.dest ? h("span", null, aplCtl, x.apl ? ctlBase : null) : ctlBase, x.dest && !x.apl ? "" : ctlCrit, sop];
   };
   let ccR = () => ["a-right", "a-right", "a-right", "a-right pp-m", "a-right", "", "", ""];
   let encR = t => [[[t], ["Ppto 2026 aprobado"], ["Ejecución real 2026"], ["Ppto 2027"], ["2027 al mes", 1, "a-right pp-m"], ["Var."], ...(edit ? [["Base", 1, ""], ["Criterio", 1, ""]] : [["Cómo se calcula", 1, ""]]), ["Soporte", 1, ""]]];
-  let fRubro = (x, sub) => ({ t: ppxCap(x.n), nota: x.dest && x.porque ? x.porque : x.nota || null, dest: x.dest, sub, c: celdasRubro(x), cc: ccR() });
+  let fRubro = (x, sub) => ({ t: ppxCap(x.n), nota: x.dest ? ppDestTxt(x) || null : x.nota || null, destTit: x.dest ? (x.apl ? "▲ Por qué sube (propuesta aplicada)" : "▲ Propuesta no aplicada") : null, dest: x.dest, sub, c: celdasRubro(x), cc: ccR() });
   let blanco = edit ? ["", "", ""] : ["", ""];
   /* base de un grupo de rubros: presupuesto 2026 aprobado o ejecución real 2026 (proyectada a diciembre) */
   let ponerBase = (L, b) => { let f = { ...cfg.filas }; for (const x of L) { if (cfg.filas?.[x.c]?.b === "val" || (x.b === "val" && b === "p26")) continue; if (b === "p26" && !x.p26) { if (f[x.c]) { let { b: _, ...r } = f[x.c]; f[x.c] = r; } continue; } f[x.c] = { ...(f[x.c] ?? {}), b }; } guardar({ ...cfg, filas: f }); };
@@ -1841,7 +1845,7 @@ function PpPantalla({ ses, config, notificar, soloLectura }) {
   if (fCrit) for (const x of M.gastos.filter(x => tipoC(x) === fCrit)) filasG.push(fRubro(x));
   else for (const g of M.grupos) {
     let ab = abG.has(g.g);
-    filasG.push({ t: (ab ? "▾ " : "▸ ") + `${g.g} · ${ppxCap(g.n)}`, dest: g.filas.some(x => x.dest), nota: ab ? null : g.filas.filter(x => x.dest && x.porque).map(x => x.porque).join(" · ") || null, s: ab, on: () => { let n = new Set(abG); ab ? n.delete(g.g) : n.add(g.g); setAbG(n); }, c: [subG(g.filas, "p26", g.p26), subG(g.filas, "e26", g.e26p), g.v27, g.v27 / 12, g.p26 ? ppSig(g.v27 / g.p26 - 1) : "", ...blancoG(g.filas)], cc: ccR() });
+    filasG.push({ t: (ab ? "▾ " : "▸ ") + `${g.g} · ${ppxCap(g.n)}`, dest: g.filas.some(x => x.dest), nota: ab ? null : g.filas.filter(x => x.dest).map(ppDestTxt).filter(Boolean).join(" · ") || null, destTit: g.filas.some(x => x.dest && !x.apl) ? "▲ Propuesta no aplicada" : "▲ Por qué sube", s: ab, on: () => { let n = new Set(abG); ab ? n.delete(g.g) : n.add(g.g); setAbG(n); }, c: [subG(g.filas, "p26", g.p26), subG(g.filas, "e26", g.e26p), g.v27, g.v27 / 12, g.p26 ? ppSig(g.v27 / g.p26 - 1) : "", ...blancoG(g.filas)], cc: ccR() });
     if (ab) for (const x of g.filas) filasG.push(fRubro(x, 1));
   }
   if (fCrit) { let L = M.gastos.filter(x => tipoC(x) === fCrit), sm = k => L.reduce((a, x) => a + (x[k] || 0), 0); filasG.push({ t: "TOTAL DE ESTOS RUBROS", r: 1, c: [sm("p26"), sm("e26p"), sm("v27"), sm("v27") / 12, sm("p26") ? ppSig(sm("v27") / sm("p26") - 1) : "", ...blanco], cc: ccR() }); }
