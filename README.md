@@ -28,11 +28,13 @@ En **Políticas contables → Manual de políticas** está el manual actualizado
 
 En **Partidas pendientes → Partidas pendientes por depurar** se consolida, al corte del último balance cargado (o el mes que se elija), todo lo que está pendiente de depurar: partidas conciliatorias de cada cuenta bancaria y fiducia que siguen en estado pendiente (banco frente a libros), gastos bancarios por registrar, consignaciones por identificar (13059501 y 28050501 a nombre de la copropiedad), anticipos recibidos (28), anticipos entregados (1330) y otras cuentas por legalizar (1365, 1380 y cuentas transitorias o por aplicar) con su saldo por tercero, lo pendiente del fondo de imprevistos y los movimientos contables relevantes del año (ajustes, reversiones, reclasificaciones, depuraciones e ingresos y gastos de ejercicios anteriores). Tiene PDF con firmas. El editor lo calcula y lo publica en `pend_pub/<AAAA-MM>`; Consejo, Administración y Revisoría ven lo publicado.
 
-## Venta de manillas en el Informe de gestión
+## Venta de manillas
 
-En **Informe de gestión → 8. Gestión turística y recepción**, Contabilidad carga los informes **«Ventas por producto»** de World Office, uno por mes (se pueden subir varios a la vez; un mes repetido se reemplaza). Si un informe abarca varios meses (por ejemplo, abril a mayo de 2025) y los demás meses se cargaron sueltos, la app deduce el mes que falta restándolos. Se guardan en `ig_man/ventas`; lo escribe el editor y lo leen Consejo, Administración y Revisoría (regla general de `firestore.rules`, sin cambios).
+En **Gestión financiera → Venta de manillas**, Contabilidad carga los informes **«Ventas por producto»** de World Office, uno por mes (se pueden subir varios a la vez; un mes repetido se reemplaza). Si un informe abarca varios meses (por ejemplo, abril a mayo de 2025) y los demás meses se cargaron sueltos, la app deduce el mes que falta restándolos. Se guardan en `ig_man/ventas`; lo escribe el editor y lo leen Consejo, Administración y Revisoría (regla general de `firestore.rules`, sin cambios).
 
-Con eso el numeral 8 trae solo, para el mes del informe: manillas azules vendidas, sobrecupo y blancas de propietario, venta con IVA, precio promedio, variación frente al mes anterior y al mismo mes del año anterior, año corrido frente al mismo periodo del año anterior, los últimos 12 meses en tabla y un KPI de turismo en el numeral 14. La administración agrega su lectura (causas y acciones). Sale en la pantalla, en el PDF y el Word, y en la presentación (dos diapositivas más la lectura de la administración).
+El informe completo (Gestión financiera) trae, para el mes elegido: manillas azules, sobrecupo y blancas de propietario, venta con y sin IVA, precio promedio, variación frente al mes anterior y al mismo mes del año anterior, año corrido, lectura automática, gráfico de los últimos 12 meses frente al año anterior, tabla de todos los meses, resumen por año y PDF.
+
+El **Informe de gestión de la administración** (numeral 8) toma solo **el mes del informe**: texto del mes y tabla con las cifras y variaciones, más la lectura que escribe la administración; sale en la pantalla, el PDF y el Word, en la presentación (una diapositiva) y como KPI de turismo en el numeral 14.
 
 ## Cartera de propietarios y cuentas de cobro
 
