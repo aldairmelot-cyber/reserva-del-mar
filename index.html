@@ -7191,8 +7191,71 @@ async function igCalcularAuto({ ses, R, pptoMeses, ym }) {
 }
 var igBuscarUnidad = (auto, txt) => { let q = String(txt ?? "").replace(/apto\.?|apartamento/ig, "").trim(); if (!q || !auto?.cartera) return null; let num = q.match(/\d+[A-Za-z]?/)?.[0]; return auto.cartera.unidades.find(x => num && new RegExp(`(^|\\D)${num}(\\D|$)`, "i").test(x.u)) || null; };
 
+/* ---------- venta de manillas (numeral 8): informes «Ventas por producto» de World Office, uno por mes.
+   Contabilidad los carga en ig_man/ventas; un informe de varios meses se reparte restando los meses cargados sueltos. */
+var IG_MAN_ID = "ig_man/ventas";
+var igManMesN = t => { let k = String(t ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); let i = Be.findIndex(m => k.startsWith(m.normalize("NFD").replace(/[̀-ͯ]/g, ""))); return i < 0 ? null : i + 1; };
+var igManYm = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
+function igManLeer(sh) {
+  let v = ppVentasLeer(sh); if (!v) return null;
+  let m = String(v.periodo).match(/De\s+(\S+)\s+\d+\s+(\d{4})\s+a\s+(\S+)\s+\d+\s+(\d{4})/i); if (!m) return null;
+  let m1 = igManMesN(m[1]), m2 = igManMesN(m[3]); if (!m1 || !m2) return null;
+  let d = igManYm(m[2], m1), h = igManYm(m[4], m2); if (h < d) return null;
+  return { d, h, periodo: v.periodo, filas: v.filas.filter(r => r[0] && !/^(total|procesado)/i.test(r[0])) };
+}
+/* clase de cada producto: b = manilla azul, s = sobrecupo, p = blanca de propietario, o = otros (BBQ, salón, reposiciones) */
+var igManClase = r => /^500$/.test(r[0]) || /BRAZALETE AZUL$/i.test(r[1]) ? "b" : /^500_1$/.test(r[0]) || /SOBRECUPO/i.test(r[1]) ? "s" : /^500_2$/.test(r[0]) || /BRAZALETE BLANCO|PROPIETARIO/i.test(r[1]) ? "p" : "o";
+function igManResumir(filas) {
+  let o = { b: 0, s: 0, p: 0, tb: 0, tm: 0, sub: 0, otros: 0, tot: 0 };
+  for (const r of filas) { let c = igManClase(r); o.tot += r[4]; if (c === "o") { o.otros += r[4]; continue; } o[c] += r[2]; o.tm += r[4]; o.sub += r[3]; if (c === "b") o.tb += r[4]; }
+  return o;
+}
+var igManMeses = (d, h) => { let L = [], [y, m] = d.split("-").map(Number); for (let k = igManYm(y, m); k <= h; k = igManYm(m === 12 ? ++y : y, m = m === 12 ? 1 : m + 1)) L.push(k); return L; };
+function igManSerie(reps) {
+  let S = {}, R = Object.values(reps || {});
+  for (const r of R) if (r.d === r.h) S[r.d] = { ...igManResumir(r.filas), periodo: r.periodo };
+  for (const r of R) if (r.d !== r.h) {
+    let falta = igManMeses(r.d, r.h).filter(k => !S[k]); if (falta.length !== 1) continue;
+    let t = igManResumir(r.filas); for (const k of igManMeses(r.d, r.h)) if (S[k]) for (const c of Object.keys(t)) t[c] -= S[k][c];
+    S[falta[0]] = { ...t, periodo: `${r.periodo} (menos los meses cargados aparte)` };
+  }
+  return S;
+}
+var igManMenos = (ym, n) => { let [y, m] = ym.split("-").map(Number), t = y * 12 + m - 1 - n; return igManYm(Math.floor(t / 12), t % 12 + 1); };
+var igManVar = (a, b) => a != null && b ? a / b - 1 : null;
+function igManAna(serie, ym) {
+  let S = serie || {}, x = S[ym]; if (!x) return null;
+  let ant = S[igManMenos(ym, 1)], aa = S[igManMenos(ym, 12)], y = ym.slice(0, 4), mm = +ym.slice(5);
+  let ult = Array.from({ length: 12 }, (_, i) => igManMenos(ym, 11 - i)).filter(k => S[k]).map(k => ({ ym: k, ...S[k], aa: S[igManMenos(k, 12)] || null }));
+  let comp = Array.from({ length: mm }, (_, i) => igManYm(y, i + 1)).filter(k => S[k] && S[igManMenos(k, 12)]);
+  let sum = (L, f) => L.reduce((s, k) => s + f(k), 0);
+  let ytd = comp.length ? { n: comp.length, d: comp[0], h: comp[comp.length - 1], u: sum(comp, k => S[k].b), uA: sum(comp, k => S[igManMenos(k, 12)].b), t: sum(comp, k => S[k].tm), tA: sum(comp, k => S[igManMenos(k, 12)].tm) } : null;
+  let prom = ult.length ? ult.reduce((s, r) => s + r.b, 0) / ult.length : null;
+  let orden = [...ult].sort((p, q) => q.b - p.b);
+  let precio = x.b ? x.tb / x.b : null, precioA = aa?.b ? aa.tb / aa.b : null;
+  return { ym, x, ant, aa, ult, ytd, prom, mejor: orden[0], peor: orden[orden.length - 1], precio, precioA, vAnt: igManVar(x.b, ant?.b), vAA: igManVar(x.b, aa?.b), vAAt: igManVar(x.tm, aa?.tm), part: x.tot ? x.tm / x.tot : null };
+}
+var igManN = v => Math.round(v).toLocaleString("es-CO");
+var igManP = v => v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v * 100).toFixed(1).replace(".", ",") + " %";
+var igManMesC = ym => `${Be[+ym.slice(5) - 1].slice(0, 3)} ${ym.slice(2, 4)}`;
+var igManEst = v => v == null ? "" : v >= 0 ? "VERDE" : v >= -.1 ? "AMARILLO" : "ROJO";
+function igManTexto(A) {
+  if (!A) return [];
+  let { x, ym } = A, mes = igMesTxt(ym), T = [];
+  let otras = [x.s > 0 && `${igManN(x.s)} de sobrecupo`, x.p > 0 && `${igManN(x.p)} ${x.p === 1 ? "blanca" : "blancas"} de propietario`].filter(Boolean);
+  T.push(`En ${mes} se vendieron ${igManN(x.b)} manillas de acceso por ${cbPesos(x.tb)} (IVA incluido)` + (otras.length ? `, además de ${otras.join(" y ")}; en total las manillas sumaron ${cbPesos(x.tm)}` : "") + (A.part != null ? `, el ${(A.part * 100).toFixed(1).replace(".", ",")} % de las ventas de productos del mes.` : "."));
+  let c = [];
+  if (A.vAnt != null) c.push(`${igManP(A.vAnt)} frente a ${igMesTxt(igManMenos(ym, 1))} (${igManN(A.ant.b)})`);
+  if (A.vAA != null) c.push(`${igManP(A.vAA)} frente a ${igMesTxt(igManMenos(ym, 12))} (${igManN(A.aa.b)})`);
+  if (c.length) T.push(`En unidades, la venta del mes varió ${c.join(" y ")}.`);
+  if (A.precio && A.precioA && Math.abs(A.precio / A.precioA - 1) > .005) T.push(`El precio promedio de la manilla pasó de ${cbPesos(Math.round(A.precioA))} a ${cbPesos(Math.round(A.precio))} (${igManP(A.precio / A.precioA - 1)}); frente al mismo mes del año anterior la venta en pesos varió ${igManP(A.vAAt)}, mientras que en unidades varió ${igManP(A.vAA)}.`);
+  if (A.ytd) T.push(`En lo corrido de ${ym.slice(0, 4)} (${A.ytd.n === 1 ? Be[+A.ytd.d.slice(5) - 1] : `${Be[+A.ytd.d.slice(5) - 1]} a ${Be[+A.ytd.h.slice(5) - 1]}`}, ${A.ytd.n === 1 ? "único mes" : "meses"} con dato del año anterior) se han vendido ${igManN(A.ytd.u)} manillas, ${igManP(igManVar(A.ytd.u, A.ytd.uA))} frente al mismo periodo del año anterior; en pesos ${igManP(igManVar(A.ytd.t, A.ytd.tA))}.`);
+  if (A.ult.length >= 6) { let d = A.ult.filter(r => r.aa), baja = d.filter(r => r.b < r.aa.b).length; T.push(`En los últimos ${A.ult.length} meses el promedio fue de ${igManN(A.prom)} manillas al mes; el mejor mes fue ${igMesTxt(A.mejor.ym)} (${igManN(A.mejor.b)}) y el más bajo ${igMesTxt(A.peor.ym)} (${igManN(A.peor.b)}).` + (d.length ? ` ${baja} de los ${d.length} meses con comparación vendieron menos manillas que el mismo mes del año anterior.` : "")); }
+  return T;
+}
+
 /* ---------- documento (PDF, Word y presentación) con la estructura del informe de la administración */
-function igDoc({ inf, auto, entidad, ym }) {
+function igDoc({ inf, auto, entidad, ym, man }) {
   let P_ = (t, e = "normal", x = {}) => ({ tipo: "parrafo", texto: t, estilo: e, ...x }), T = (t, o = {}) => ({ t: String(t ?? ""), ...o }), N = v => T(v == null ? "—" : cbPesos(v), {});
   let col = (titulo, ancho, alin = "left") => ({ titulo, ancho, alin });
   let tabla = (columnas, filas, etiqueta) => ({ tipo: "tabla", columnas, filas, cabecera: !0, etiqueta, rayas: !0 });
@@ -7234,7 +7297,12 @@ function igDoc({ inf, auto, entidad, ym }) {
   /* 7 */
   sec("GESTIÓN JURÍDICA", [rows(inf.juridica, ["proc"]).length && tabla([col("PROCESO / ACTUACIÓN", 26), col("GESTIÓN DEL MES", 46), col("ESTADO", 28)], rows(inf.juridica, ["proc"]).map(r => fila([T(r.proc, { bold: !0 }), T(r.gestion), T(r.estado)])))]);
   /* 8 */
-  sec("GESTIÓN TURÍSTICA Y RECEPCIÓN", [...par(inf.turIntro), rows(inf.turInd, ["ind"]).length && tabla([col("INDICADOR", 30), col("RESULTADO", 32), col("LECTURA", 38)], rows(inf.turInd, ["ind"]).map(r => fila([T(r.ind), T(r.res, { bold: !0 }), T(r.lect)]))), igLineas(inf.turAcc).length && P_("Acciones de turismo y experiencia", "h3"), ...vin(inf.turAcc)]);
+  let MA = man ? igManAna(man, ym) : null, manB = [];
+  if (MA) manB.push(P_("Venta de manillas", "h3"), ...igManTexto(MA).map(t => P_(t)),
+    tabla([col("MES", 16), col("MANILLAS\nVENDIDAS", 14, "right"), col("MISMO MES\nAÑO ANTERIOR", 15, "right"), col("VARIACIÓN", 13, "right"), col("VENTA MANILLAS\n(IVA INCLUIDO)", 22, "right"), col("PRECIO\nPROMEDIO", 20, "right")],
+      MA.ult.map(r => { let v = igManVar(r.b, r.aa?.b); return fila([T(igMesTxt(r.ym), { bold: r.ym === ym }), T(igManN(r.b), { bold: r.ym === ym }), T(r.aa ? igManN(r.aa.b) : "—"), T(igManP(v), { color: v == null ? void 0 : v < 0 ? "rojo" : "verde" }), N(r.tm), N(r.b ? Math.round(r.tb / r.b) : null)]); }), "Manillas de acceso (azules) · últimos 12 meses · fuente: World Office, ventas por producto"),
+    String(inf.manCom ?? "").trim() && P_("Lectura de la administración", "h3"), ...par(inf.manCom));
+  sec("GESTIÓN TURÍSTICA Y RECEPCIÓN", [...par(inf.turIntro), ...manB, rows(inf.turInd, ["ind"]).length && tabla([col("INDICADOR", 30), col("RESULTADO", 32), col("LECTURA", 38)], rows(inf.turInd, ["ind"]).map(r => fila([T(r.ind), T(r.res, { bold: !0 }), T(r.lect)]))), igLineas(inf.turAcc).length && P_("Acciones de turismo y experiencia", "h3"), ...vin(inf.turAcc)]);
   /* 9 */
   sec("SEGURIDAD Y SG-SST", [rows(inf.sst, ["tema"]).length && tabla([col("TEMA", 24), col("RESULTADO / HALLAZGO", 44), col("ACCIÓN", 32)], rows(inf.sst, ["tema"]).map(r => fila([T(r.tema, { bold: !0 }), T(r.res), T(r.accion)])))]);
   /* 10 */
@@ -7261,6 +7329,7 @@ function igDoc({ inf, auto, entidad, ym }) {
   for (const x of sp) kA.push({ dim: "Servicios públicos", ind: x.n.split(" (")[0], res: igPct(x.ejec / x.ppto), estado: igEstServ(x.ejec / x.ppto) });
   if (a?.recaudo?.fac) { let p = (a.recaudo.rec + a.recaudo.desc) / a.recaudo.fac; kA.push({ dim: "Cartera", ind: "Recaudo del mes / facturado", res: igPct(p), estado: p >= .95 ? "VERDE" : p >= .85 ? "AMARILLO" : "ROJO" }); }
   for (const [e, v] of Object.entries(porEtapa)) kA.push({ dim: "Cartera", ind: e, res: cbPesos(v), estado: /Judicial|Ejecutivo/.test(e) ? "ROJO" : "AMARILLO" });
+  if (MA?.vAA != null) kA.push({ dim: "Turismo", ind: "Manillas vendidas vs. mismo mes año anterior", res: `${igManN(MA.x.b)} (${igManP(MA.vAA)})`, estado: igManEst(MA.vAA) });
   let kpi = [...kA, ...rows(inf.kpi, ["ind"])];
   sec("KPI - INDICADORES CLAVE", [kpi.length && tabla([col("DIMENSIÓN", 22), col("INDICADOR", 34), col("RESULTADO", 24, "right"), col("ESTADO", 20, "center")], kpi.map(r => fila([T(r.dim), T(r.ind), T(r.res), est(r.estado)])))]);
   /* 15, 16 */
@@ -7295,6 +7364,9 @@ var IG_CSS = `.ig-sec{border:1px solid var(--linea);border-radius:8px;margin:10p
 .ig-tab select{width:100%;padding:4px}.ig-calc{display:block;padding:6px;text-align:right;font-variant-numeric:tabular-nums;color:var(--ok)}
 .ig-auto-box{background:var(--ok-suave);border-radius:6px;padding:8px 12px;font-size:13px;margin:6px 0}
 .ig-auto-box table{width:100%;border-collapse:collapse}.ig-auto-box td{padding:2px 6px}.ig-auto-box td.n{text-align:right;font-variant-numeric:tabular-nums}
+.ig-auto-box th{padding:4px 6px;text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--suave);border-bottom:1px solid var(--linea-fuerte)}
+.ig-auto-box th.n{text-align:right}
+.ig-auto-box tbody tr+tr td{border-top:1px solid color-mix(in srgb,var(--linea) 60%,transparent)}
 .ig-campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.ig-campos input{width:100%;padding:6px}
 .ig-fotos{margin-top:12px;border-top:1px dashed var(--linea);padding-top:6px}.ig-fotos-g{display:flex;flex-wrap:wrap;gap:10px}
 .ig-fotos figure{margin:0;width:170px;position:relative}.ig-fotos img{width:170px;height:110px;object-fit:cover;border-radius:6px;display:block}.ig-fotos figure input{width:100%;font-size:12px;padding:3px 5px;margin-top:4px}.ig-fotos figcaption{font-size:12px;color:var(--suave)}
@@ -7303,6 +7375,13 @@ var IG_CSS = `.ig-sec{border:1px solid var(--linea);border-radius:8px;margin:10p
 function IgPantalla({ ses, R, actual, entidad, pptoMeses, notificar }) {
   let ym = igYm(actual), perfil = efPerfil(), puede = perfil === "editor" || perfil === "admin", esCont = perfil === "editor";
   let [inf, setInf] = Ve.useState(null), [auto, setAuto] = Ve.useState(undefined), [sucio, setSucio] = Ve.useState(!1), [oc, setOc] = Ve.useState("");
+  let [manReps, setManReps] = Ve.useState(null), refMan = Ve.useRef(null);
+  Ve.useEffect(() => { let vivo = !0; ses.store.get(IG_MAN_ID).then(d => { if (vivo) setManReps(d?.j ? JSON.parse(d.j).reps || {} : {}); }).catch(() => vivo && setManReps({})); return () => { vivo = !1; }; }, []);
+  let man = Ve.useMemo(() => manReps ? igManSerie(manReps) : null, [manReps]), MA = man ? igManAna(man, ym) : null;
+  let subirMan = async files => { setOc("m"); let R = { ...(manReps || {}) }, ok = 0;
+    for (const f of Array.from(files)) { try { let r = igManLeer(await is(new Uint8Array(await f.arrayBuffer()))); if (r) { R[`${r.d}_${r.h}`] = { ...r, archivo: f.name, cargado: new Date().toISOString() }; ok++; } else notificar("error", f.name + ": no parece un informe «Ventas por producto» de World Office."); } catch (e) { notificar("error", f.name + ": " + (e?.message ?? e)); } }
+    if (ok) { try { await ses.store.set(IG_MAN_ID, { j: JSON.stringify({ reps: R, actualizado: new Date().toISOString() }) }); setManReps(R); notificar("ok", `${ok} ${ok === 1 ? "informe cargado" : "informes cargados"}. Los meses repetidos se reemplazan.`); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } }
+    setOc(""); if (refMan.current) refMan.current.value = ""; };
   Ve.useEffect(() => { let vivo = !0; setInf(null); setAuto(undefined); setSucio(!1);
     Promise.all([ses.store.get("ig_inf/" + ym).catch(() => null), ses.store.get("ig_auto/" + ym).catch(() => null)]).then(([i, a]) => { if (!vivo) return; setInf({ ...igVacio(), ...(i || {}) }); setAuto(a || null); });
     return () => { vivo = !1; }; }, [ym]);
@@ -7313,7 +7392,7 @@ function IgPantalla({ ses, R, actual, entidad, pptoMeses, notificar }) {
   let traer = async () => { let [y, m] = ym.split("-").map(Number), p = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; let ant = await ses.store.get("ig_inf/" + p).catch(() => null); if (!ant) return notificar("error", `No hay informe guardado de ${igMesTxt(p)}.`);
     let k = ["elaborado", "firmaNombre", "firmaCargo", "alertas", "semaforo", "admInd", "decisiones", "contratistas", "concesiones", "casos", "juridica", "turInd", "sst", "mantAct", "consumos", "muestras", "polHitos", "kpi", "riesgos", "decReq"];
     setInf(x => { let n = { ...x }; for (const c of k) if (!(Array.isArray(x[c]) ? x[c].length : String(x[c] ?? "").trim())) n[c] = ant[c]; return n; }); setSucio(!0); notificar("ok", `Se trajeron las tablas de ${igMesTxt(p)} para actualizar su estado.`); };
-  let bajar = async (ext) => { setOc(ext); try { let doc = igDoc({ inf, auto, entidad, ym }), b = ext === "pdf" ? await en(doc) : await Ls(doc); await EU(ses, `Informe_Gestion_Administracion_${ym}.${ext}`, b, notificar); } catch (e) { console.error(e); notificar("error", "No se pudo generar: " + (e?.message ?? e)); } setOc(""); };
+  let bajar = async (ext) => { setOc(ext); try { let doc = igDoc({ inf, auto, entidad, ym, man }), b = ext === "pdf" ? await en(doc) : await Ls(doc); await EU(ses, `Informe_Gestion_Administracion_${ym}.${ext}`, b, notificar); } catch (e) { console.error(e); notificar("error", "No se pudo generar: " + (e?.message ?? e)); } setOc(""); };
   if (!inf || auto === undefined) return igH("section", { className: "panel" }, igH("p", { className: "tenue" }, "Cargando el informe…"));
   let ro = !puede, tx = (k, ph, alto) => igH("textarea", { className: "ig-txt", value: inf[k] ?? "", readOnly: ro, placeholder: ph, style: alto ? { minHeight: alto } : null, onChange: e => set(k, e.target.value) });
   let L = (t, s) => igH("label", { className: "ig-lbl" }, t, s && igH("small", null, " · " + s));
@@ -7324,7 +7403,7 @@ function IgPantalla({ ses, R, actual, entidad, pptoMeses, notificar }) {
   let EST = { k: "estado", t: "Estado", w: 110, ops: IG_EST };
   return igH(Ve.Fragment, null, igH("style", null, IG_CSS),
     igH("div", { className: "herramientas" },
-      igH("button", { type: "button", className: "btn btn-primario", onClick: () => presentarIG({ ses, inf, auto, entidad, ym, notificar }) }, "▶ Presentar"),
+      igH("button", { type: "button", className: "btn btn-primario", onClick: () => presentarIG({ ses, inf, auto, entidad, ym, notificar, man }) }, "▶ Presentar"),
       igH("span", { className: "herr-tit" }, "Descargar"),
       igH("button", { type: "button", className: "btn", disabled: !!oc, onClick: () => bajar("pdf") }, oc === "pdf" ? "Generando…" : "PDF"),
       igH("button", { type: "button", className: "btn", disabled: !!oc, onClick: () => bajar("docx") }, oc === "docx" ? "Generando…" : "Word"),
@@ -7359,7 +7438,17 @@ function IgPantalla({ ses, R, actual, entidad, pptoMeses, notificar }) {
       L("Casos en gestión", "escriba el apartamento; el saldo lo trae contabilidad"),
       tab("casos", [{ k: "caso", t: "Caso (apto.)", w: "16%", ph: "Apto. 1240" }, { k: "etapa", t: "Etapa", w: 130, ops: IG_ETAPAS }, { k: "saldo", t: "Saldo contable", w: 120, calc: r => { let u = igBuscarUnidad(a, r.caso); return u ? cbPesos(u.saldo) : "—"; } }, { k: "resultado", t: "Resultado del mes" }, { k: "siguiente", t: "Siguiente paso", w: "24%" }])),
     S(7, "Gestión jurídica", null, tab("juridica", [{ k: "proc", t: "Proceso / actuación", w: "24%" }, { k: "gestion", t: "Gestión del mes" }, { k: "estado", t: "Estado", w: "26%" }])),
-    S(8, "Gestión turística y recepción", null, L("Introducción"), tx("turIntro"), L("Indicadores"), tab("turInd", [{ k: "ind", t: "Indicador", w: "28%" }, { k: "res", t: "Resultado", w: "30%" }, { k: "lect", t: "Lectura" }]), L("Acciones", "una por línea"), tx("turAcc")),
+    S(8, "Gestión turística y recepción", "venta de manillas automática", L("Introducción"), tx("turIntro"),
+      L("Venta de manillas", "automático · informes «Ventas por producto» de World Office"),
+      MA ? igH("div", { className: "ig-auto-box" }, igManTexto(MA).map((t, i) => igH("p", { key: i, style: { margin: "0 0 6px" } }, t)),
+        igH("table", null, igH("thead", null, igH("tr", null, ["Mes", "Manillas", "Año anterior", "Variación", "Venta (IVA incl.)", "Precio prom."].map((t, i) => igH("th", { key: i, className: i ? "n" : "" }, t)))),
+          igH("tbody", null, MA.ult.map(r => { let v = igManVar(r.b, r.aa?.b); return igH("tr", { key: r.ym, style: r.ym === ym ? { fontWeight: 700 } : null }, igH("td", null, igMesTxt(r.ym)), igH("td", { className: "n" }, igManN(r.b)), igH("td", { className: "n" }, r.aa ? igManN(r.aa.b) : "—"), igH("td", { className: "n", style: { color: v == null ? void 0 : v < 0 ? "var(--error)" : "var(--ok)" } }, igManP(v)), igH("td", { className: "n" }, cbPesos(r.tm)), igH("td", { className: "n" }, r.b ? cbPesos(Math.round(r.tb / r.b)) : "—")); }))))
+        : igH("div", { className: "ig-auto-box" }, manReps == null ? "Cargando ventas de manillas…" : man && Object.keys(man).length ? `No hay informe de ventas de ${igMesTxt(ym)}. ${esCont ? "Cárguelo con el botón de abajo." : "Contabilidad lo cargará."}` : esCont ? "Cargue los informes «Ventas por producto» de World Office (uno por mes) con el botón de abajo." : "Contabilidad aún no ha cargado las ventas de manillas."),
+      esCont && igH("div", { className: "fila", style: { margin: "6px 0 10px" } },
+        igH("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => refMan.current?.click() }, oc === "m" ? "Leyendo…" : "Cargar ventas por producto (World Office)"),
+        igH("input", { ref: refMan, type: "file", accept: ".xlsx,.xls", multiple: !0, hidden: !0, onChange: e => e.target.files?.length && subirMan(e.target.files) }),
+        man && igH("span", { className: "tenue", style: { fontSize: 12.5 } }, `${Object.keys(man).length} meses cargados${Object.keys(man).length ? ` (${igMesTxt(Object.keys(man).sort()[0])} a ${igMesTxt(Object.keys(man).sort().pop())})` : ""}. Se pueden subir varios a la vez; un mes repetido se reemplaza.`)),
+      L("Lectura de la administración sobre la venta de manillas", "causas, acciones, temporada"), tx("manCom", "Ej.: la baja frente a 2025 obedece a… Para la próxima temporada se hará…"), L("Indicadores"), tab("turInd", [{ k: "ind", t: "Indicador", w: "28%" }, { k: "res", t: "Resultado", w: "30%" }, { k: "lect", t: "Lectura" }]), L("Acciones", "una por línea"), tx("turAcc")),
     S(9, "Seguridad y SG-SST", null, tab("sst", [{ k: "tema", t: "Tema", w: "22%" }, { k: "res", t: "Resultado / hallazgo" }, { k: "accion", t: "Acción", w: "30%" }])),
     S(10, "Mantenimiento", "% automático",
       igH("div", { className: "ig-campos" }, igH("label", null, L("Inspecciones programadas"), igH("input", { value: inf.mantProg, readOnly: ro, inputMode: "numeric", onChange: e => set("mantProg", e.target.value) })), igH("label", null, L("Inspecciones ejecutadas"), igH("input", { value: inf.mantEjec, readOnly: ro, inputMode: "numeric", onChange: e => set("mantEjec", e.target.value) })), igH("label", null, L("Plan preventivo (%)"), igH("input", { value: inf.mantPlan, readOnly: ro, inputMode: "decimal", onChange: e => set("mantPlan", e.target.value) }))),
@@ -7543,7 +7632,7 @@ var IGP_CSS = `.igp{position:fixed;inset:0;z-index:99999;background:#14161b;disp
 @keyframes igpArco{from{stroke-dashoffset:var(--L)}}`;
 
 /* arma las diapositivas a partir del informe guardado y las cifras contables */
-function igpArmar({ inf, auto: a, ym, fotos }) {
+function igpArmar({ inf, auto: a, ym, fotos, man }) {
   let S = [], rows = (L, ks) => (L || []).filter(r => ks.some(k => String(r[k] ?? "").trim()));
   let lote = (L, n) => { let P = []; for (let i = 0; i < L.length; i += n) P.push(L.slice(i, i + n)); return P.length ? P : [[]]; };
   let sec = (n, o) => { let [, tit, color, ico] = IGP_SECC[n - 1]; S.push({ n, tit, color, ico, fotos: fotos?.[n] || [], primera: !S.some(y => y.n === n), ...o, menu: `${n}. ${tit}` + (o.parte ? ` (${o.parte})` : "") }); };
@@ -7594,6 +7683,21 @@ function igpArmar({ inf, auto: a, ym, fotos }) {
   /* 8 */
   let ti = rows(inf.turInd, ["ind"]), ta = igLineas(inf.turAcc);
   lote(ti, 8).forEach((L, k, A) => L.length && sec(8, { sub: "Indicadores de turismo", parte: A.length > 1 ? `indicadores ${k + 1}` : "", clave: k ? null : igpFrase(inf.turIntro) || null, cards: L.map(r => ({ t: r.ind, big: r.res.length <= 26 ? r.res : null, x: r.res.length <= 26 ? r.lect : `${r.res} ${r.lect || ""}`, c: "#c26a2e" })), cols: 4, lines: 3 }));
+  let MA = man ? igManAna(man, ym) : null;
+  if (MA) {
+    let x = MA.x, kc = v => v == null ? "#9aa0a6" : v >= 0 ? "#2e9d4f" : v >= -.1 ? "#e0a21b" : "#d33", yv = MA.ytd ? igManVar(MA.ytd.u, MA.ytd.uA) : null;
+    let km = [{ t: "Manillas vendidas", v: igManN(x.b), s: MA.vAnt != null ? `${igManP(MA.vAnt)} frente a ${igMesTxt(igManMenos(ym, 1))}` : "manillas de acceso", c: "#c26a2e" },
+      MA.vAA != null && { t: "Frente al mismo mes de " + igManMenos(ym, 12).slice(0, 4), v: igManP(MA.vAA), s: `${igManN(MA.aa.b)} manillas en ${igMesTxt(igManMenos(ym, 12))}`, c: kc(MA.vAA) },
+      { t: "Venta de manillas", v: igpM(x.tm), s: "IVA incluido" + (MA.vAAt != null ? ` · ${igManP(MA.vAAt)} vs. año anterior` : ""), c: "#c26a2e" },
+      MA.precio && { t: "Precio promedio", v: cbPesos(Math.round(MA.precio)), s: MA.precioA ? `antes ${cbPesos(Math.round(MA.precioA))}` : "por manilla", c: "#a8742f" },
+      yv != null && { t: `Año corrido ${ym.slice(0, 4)}`, v: igManP(yv), s: `${igManN(MA.ytd.u)} manillas (${MA.ytd.n === 1 ? Be[+MA.ytd.d.slice(5) - 1] : `${Be[+MA.ytd.d.slice(5) - 1]} a ${Be[+MA.ytd.h.slice(5) - 1]}`}) frente a ${igManN(MA.ytd.uA)}`, c: kc(yv) }].filter(Boolean);
+    sec(8, { sub: "Venta de manillas", parte: "manillas", clave: igManTexto(MA)[1] || igpFrase(igManTexto(MA)[0]), kpis: km, kh: `Cifras de ${mes}`, nota: "Fuente: World Office, informe de ventas por producto" });
+    if (MA.ult.length > 1) sec(8, { sub: "Manillas vendidas por mes", parte: "manillas por mes", clave: `Promedio de ${igManN(MA.prom)} manillas al mes; mejor mes ${igMesTxt(MA.mejor.ym)} (${igManN(MA.mejor.b)}), más bajo ${igMesTxt(MA.peor.ym)} (${igManN(MA.peor.b)}).`,
+      bars: MA.ult.map(r => { let v = igManVar(r.b, r.aa?.b); return { t: igMesTxt(r.ym), v: r.b, s: r.aa ? `año anterior ${igManN(r.aa.b)} (${igManP(v)})` : "", c: v == null ? "#b9a48c" : v < 0 ? "#d33" : "#2e9d4f" }; }), barsFmt: igManN, color: "#c26a2e",
+      nota: "Verde: vendió más que el mismo mes del año anterior · rojo: vendió menos · gris: sin dato del año anterior. Pase el cursor por una barra para ver la comparación." });
+    let mc = igLineas(inf.manCom);
+    if (mc.length) sec(8, { sub: "Lectura de la administración", parte: "lectura manillas", clave: null, cards: mc.map(t => ({ t: igpFrase(t).replace(/[.]$/, ""), x: t, check: "#c26a2e" })), cols: mc.length > 2 ? 2 : 1, lines: 3 });
+  }
   if (ta.length) sec(8, { sub: "Acciones de turismo y experiencia", parte: "acciones", clave: `${ta.length} acciones para la experiencia de huéspedes y residentes`, cards: ta.map(x => ({ t: igpFrase(x).replace(/[.]$/, ""), x, check: "#c26a2e" })), cols: 2, lines: 2 });
   /* 9 */
   let ss = rows(inf.sst, ["tema"]);
@@ -7620,6 +7724,7 @@ function igpArmar({ inf, auto: a, ym, fotos }) {
   if (spP) kpi.push({ dim: "Servicios públicos", ind: "Ejecución consolidada", res: igPct(spE / spP), estado: igEstServ(spE / spP) });
   for (const x of sp) kpi.push({ dim: "Servicios públicos", ind: x.n.split(" (")[0], res: igPct(x.ejec / x.ppto), estado: igEstServ(x.ejec / x.ppto) });
   if (rec != null) kpi.push({ dim: "Cartera", ind: "Recaudo / facturado", res: igPct(rec), estado: rec >= .95 ? "VERDE" : rec >= .85 ? "AMARILLO" : "ROJO" });
+  if (MA?.vAA != null) kpi.push({ dim: "Turismo", ind: "Manillas vs. mismo mes año anterior", res: igManP(MA.vAA), estado: igManEst(MA.vAA) });
   let pe2 = {}; for (const r of casos) if (r.u && r.etapa) pe2[r.etapa] = (pe2[r.etapa] || 0) + Math.max(0, r.u.saldo);
   for (const [e, v] of Object.entries(pe2)) kpi.push({ dim: "Cartera", ind: e, res: igpM(v), estado: /Judicial|Ejecutivo/.test(e) ? "ROJO" : "AMARILLO" });
   kpi.push(...rows(inf.kpi, ["ind"]));
@@ -7637,7 +7742,7 @@ function igpArmar({ inf, auto: a, ym, fotos }) {
 
 function IgpBarras({ items, color, fmt = igpM }) {
   let mx = Math.max(1, ...items.map(x => Math.abs(x.v)));
-  return igH("div", { className: "igp-bars" }, items.map((x, i) => igH("div", { key: i, className: "igp-bar", title: `${x.t}${x.s ? " · " + x.s : ""}: ${cbPesos(x.v)}` },
+  return igH("div", { className: "igp-bars" }, items.map((x, i) => igH("div", { key: i, className: "igp-bar", title: `${x.t}${x.s ? " · " + x.s : ""}: ${fmt === igpM ? cbPesos(x.v) : fmt(x.v)}` },
     igH("span", { className: "n" }, x.t), igH("span", { className: "tr" }, igH("span", { className: "fi", style: { "--w": Math.max(1.5, Math.abs(x.v) / mx * 100) + "%", background: x.c || color, display: "block", animationDelay: i * 70 + "ms" } })), igH("span", { className: "v" }, fmt(x.v)))));
 }
 function IgpGauge({ p, t, c }) {
@@ -7703,7 +7808,7 @@ function IgpDeck({ S, entidad, ym, inf, cerrar }) {
     if (d.semaforo) c.push(igH("div", { className: "igp-cols", style: { gridTemplateColumns: "repeat(3,minmax(0,1fr))" } }, d.semaforo.map(([e, L], j) => igH("div", { key: e, className: "igp-col", style: { borderTop: `6px solid ${igpCol(e)}`, animationDelay: j * 90 + "ms" } },
       igH("h4", { style: { color: igpCol(e) } }, e === "AMARILLO" ? "Amarillo" : e === "VERDE" ? "Verde" : "Rojo", igH("span", { className: "tot" }, L.length)),
       L.map((r, k) => igH("div", { key: k, className: "igp-chip", onClick: () => abrir({ t: r.caso, x: r.significa, s: r.accion, sL: "Acción / siguiente paso", tag: e }, igpCol(e)) }, igH("span", null, igH("b", { style: { display: "block", fontSize: 16 } }, r.caso), igH("span", { style: { fontSize: 13.5, color: "#666", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" } }, r.significa))))))));
-    if (d.bars?.length) c.push(H(d.sub), igH(IgpBarras, { items: d.bars, color: d.color }));
+    if (d.bars?.length) c.push(H(d.sub), igH(IgpBarras, { items: d.bars, color: d.color, ...(d.barsFmt ? { fmt: d.barsFmt } : {}) }));
     if (d.edades) { let tv = d.totVenc || 1, cs = ["#7cb98b", "#e0a21b", "#e07b39", "#c62828"];
       c.push(H("Antigüedad del saldo vencido"), igH("div", { className: "igp-kpis", style: { gridTemplateColumns: "repeat(5,minmax(0,1fr))" } }, igH("div", { className: "igp-kpi", style: { "--c": "#a8742f" } }, igH("div", { className: "t" }, "Total vencido"), igH("div", { className: "v" }, igpM(d.totVenc))), ...d.edades.map((g, j) => igH("div", { key: j, className: "igp-kpi", style: { "--c": cs[j], animationDelay: (j + 1) * 70 + "ms" } }, igH("div", { className: "t" }, g.t), igH("div", { className: "v", style: { fontSize: 26 } }, igpM(g.v)), igH("div", { className: "s" }, `${g.n} unidades · ${Math.round(g.v / tv * 100)} %`)))),
         igH("div", { className: "igp-stack" }, d.edades.filter(g => g.v > 0).map((g, j) => igH("div", { key: j, title: `${g.t}: ${cbPesos(g.v)} (${g.n} unidades)`, style: { width: g.v / tv * 100 + "%", background: cs[d.edades.indexOf(g)], animationDelay: j * 120 + "ms" } }, g.v / tv > .1 ? `${Math.round(g.v / tv * 100)} %` : ""))));
@@ -7768,13 +7873,13 @@ function IgpDeck({ S, entidad, ym, inf, cerrar }) {
       igH("button", { type: "button", title: "Pantalla completa", onClick: () => { let el = document.querySelector(".igp"); document.fullscreenElement ? document.exitFullscreen?.() : el?.requestFullscreen?.().catch(() => 0); } }, "⛶"),
       igH("button", { type: "button", onClick: cerrar }, "Salir ✕")));
 }
-async function presentarIG({ ses, inf, auto, entidad, ym, notificar }) {
+async function presentarIG({ ses, inf, auto, entidad, ym, notificar, man }) {
   let host = document.createElement("div"); document.body.appendChild(host);
   try { host.requestFullscreen?.().catch(() => 0); } catch { }
   let root = l8.createRoot(host), cerrar = () => { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => 0); root.unmount(); host.remove(); };
   try {
     let fotos = {}; await Promise.all(IGP_SECC.map(([n]) => ses.store.get(igFotoId(ym, n)).then(d => { if (d?.fotos?.length) fotos[n] = d.fotos; }).catch(() => 0)));
-    let S = igpArmar({ inf, auto, ym, fotos });
+    let S = igpArmar({ inf, auto, ym, fotos, man });
     root.render(igH(IgpDeck, { S, entidad, ym, inf, cerrar }));
   } catch (e) { console.error(e); cerrar(); notificar?.("error", "No se pudo abrir la presentación: " + (e?.message ?? e)); }
 }
