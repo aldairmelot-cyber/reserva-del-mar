@@ -3356,7 +3356,7 @@ function cmLeerAuditoria(sh, nombre) {
     let hi = rows.slice(0, 20).findIndex(r => r && r.some(c => /^PREFIJO \+? ?FACTURA/.test(cmN(c))) && r.some(c => cmN(c) === "MEDIO DE PAGO"));
     if (hi < 0) continue;
     let hd = rows[hi].map(cmN), ix = re => hd.findIndex(h => re.test(h));
-    let c = { apto: ix(/^APTO/), medio: ix(/^MEDIO DE PAGO/), fr: ix(/^FRANQUICIA/), sop: ix(/^SOPORTE/), tarj: ix(/^NO\.? TARJETA/), rec: ix(/^RECEPCIONISTA/), fac: ix(/^PREFIJO/), fecha: ix(/^FECHA$/), tot: ix(/^VR\.? ?TOTAL/), val: ix(/^VALOR$/), conc: ix(/^M\.? DESDE/) };
+    let c = { apto: ix(/^APTO/), medio: ix(/^MEDIO DE PAGO/), fr: ix(/^FRANQUICIA/), sop: ix(/^SOPORTE/), tarj: ix(/^NO\.? TARJETA/), rec: ix(/^RECEPCIONISTA/), fac: ix(/^PREFIJO/), fecha: ix(/^FECHA$/), tot: ix(/^VR\.? ?TOTAL/), val: ix(/^VALOR$/), conc: ix(/^M\.? DESDE/), hasta: ix(/^M\.? HASTA/) };
     let L = [];
     for (let i = hi + 1; i < rows.length; i++) {
       let r = rows[i]; if (!r) continue;
@@ -3364,7 +3364,8 @@ function cmLeerAuditoria(sh, nombre) {
       let fh = cmFechaHora(r[c.fecha]), v = cmR(cmNum(r[c.tot >= 0 ? c.tot : c.val]));
       let t4 = String(r[c.tarj] ?? "").replace(/\D/g, ""), sop = String(r[c.sop] ?? "").trim();
       L.push({ fac: fac.toUpperCase(), apto: String(r[c.apto] ?? "").trim(), medio: String(r[c.medio] ?? "").trim(), fr: String(r[c.fr] ?? "").trim(), sop: sop === "." ? "" : sop,
-        t4: t4 ? t4.padStart(4, "0").slice(-4) : "", rec: String(r[c.rec] ?? "").trim(), f: fh.slice(0, 10), h: fh.slice(11, 16), v, conc: String(r[c.conc] ?? "").replace(/&gt;|>.*$/g, "").replace(/\s+/g, " ").trim() });
+        t4: t4 ? t4.padStart(4, "0").slice(-4) : "", rec: String(r[c.rec] ?? "").trim(), f: fh.slice(0, 10), h: fh.slice(11, 16), v, conc: String(r[c.conc] ?? "").replace(/(&gt;|>).*$/, "").replace(/\s+/g, " ").trim(),
+        cant: (() => { let a = String(r[c.conc] ?? "").match(/CONSECUTIVO:?\s*(\d+)/i), b = String(r[c.hasta] ?? "").match(/CONSECUTIVO:?\s*(\d+)/i); return a && b && +b[1] >= +a[1] ? +b[1] - +a[1] + 1 : null; })() });
     }
     if (!L.length) return null;
     if (L.some(x => !x.f)) throw new Error(`"${nombre}": la auditoría tiene facturas sin fecha.`);
@@ -13503,8 +13504,9 @@ function turCruceAud(D, S) {
   }
   let FD = F.filter(f => f.f === D), PD = P.filter((p, i) => p.d === D && libre[i]);
   /* ventas de medianoche: facturas de este día pagadas otro día, y pagos de este día que cubren facturas de otro día */
-  let antes = FD.flatMap(f => f.pagos.filter(p => p.d !== D).map(p => ({ ...p, fac: f.fac, apto: f.apto })));
-  let despues = F.filter(f => f.f !== D).flatMap(f => f.pagos.filter(p => p.d === D).map(p => ({ ...p, fac: f.fac, apto: f.apto, ff: f.f })));
+  F.forEach(f => { f.tv = turTipoVenta(f, S)?.t ?? null; });
+  let antes = FD.flatMap(f => f.pagos.filter(p => p.d !== D).map(p => ({ ...p, fac: f.fac, apto: f.apto, tv: f.tv })));
+  let despues = F.filter(f => f.f !== D).flatMap(f => f.pagos.filter(p => p.d === D).map(p => ({ ...p, fac: f.fac, apto: f.apto, ff: f.f, tv: f.tv })));
   return { F: FD, sinPago: FD.filter(f => !f.pagos.length), sinFact: PD, antes, despues, cruce: cmR(antes.reduce((x, p) => x + p.v, 0) - despues.reduce((x, p) => x + p.v, 0)) };
 }
 /* facturas del día: las de las auditorías + las registradas a mano en Ventas diarias (manillas blancas de goma,
@@ -13514,6 +13516,20 @@ function turFacsDia(d, S) {
   let M = new Map((S.aud?.[d]?.facs ?? []).map(x => [x.fac, x]));
   for (const x of S.dia?.[d]?.extra ?? []) M.has(x.fac) || M.set(x.fac, { ...x, f: d, h: x.h || "", rec: x.por || "", medio: x.tipo === "Factura anulada" ? "Anulada" : x.medio, extra: !0 });
   return [...M.values()];
+}
+/* qué se vendió en cada factura: de la auditoría (concepto), de la factura registrada a mano (tipo)
+   o lo que confirmó recepción (tur_dia/<fecha>.tipos[factura]); null si no se puede saber */
+var TUR_TIPOS_VENTA = ["Manilla azul", "Sobrecupo", "Manilla blanca de goma (propietario)", "Alquiler BBQ", "Reposición de manilla", "Otra"];
+function turTipoVenta(f, S) {
+  let conf = S.dia?.[f.f]?.tipos?.[f.fac]; if (conf) return { t: conf, conf: !0 };
+  if (f.extra) return { t: f.tipo };
+  let c = cmN(f.conc || ""), n = f.cant || null;
+  if (/SOBRE ?CUPO/.test(c)) return { t: "Sobrecupo" + (n ? ` ×${n}` : "") };
+  if (/BLANC|GOMA/.test(c)) return { t: "Manilla blanca de goma" + (n ? ` ×${n}` : "") };
+  if (/BBQ/.test(c)) return { t: "Alquiler BBQ" };
+  if (/REPOSICI/.test(c)) return { t: "Reposición de manilla" };
+  if (/BRAZALETE|MANILLA/.test(c)) { let q = n || (f.v && f.v % 60400 === 0 ? f.v / 60400 : null); return { t: "Manilla azul" + (q ? ` ×${q}` : "") }; }
+  return null;
 }
 var turNumFac = f => { let m = String(f).match(/^([A-Z]+)(\d+)$/i); return m ? [m[1].toUpperCase(), +m[2]] : null; };
 /* números de factura que faltan en el consecutivo del día (y entre el último del día anterior y el primero de este) */
@@ -13554,7 +13570,7 @@ function turCalcular(D, S) {
   movs.filter(m => m.t === "dat").forEach(m => { let f = cmFr(m.d.replace(/ABONO NETO|EST\.? AFILIADOS/gi, "")); (fr[f] ??= { plink: 0, n: 0, banco: 0, bruto: 0 }); fr[f].banco += m.v; });
   let abonos = Object.entries(fr).map(([f, x]) => ({ fr: f, ...x, dif: cmR(x.banco - x.plink) }));
   let otros = movs.filter(m => m.v > 0 && m.t !== "dir" && m.t !== "dat");
-  return { D, s, b, tieneP, C, P, A, totAud, sinPago, sinFact, fact, dat, dir, pag: dat + dir, huecos, extra: S.dia?.[D]?.extra ?? [], cruce: A?.cruce ?? 0, dif: cmR(fact - dat - dir - (A?.cruce ?? 0)), abonos, otros, ntx: ptx.length };
+  return { D, S, s, b, tieneP, C, P, A, totAud, sinPago, sinFact, fact, dat, dir, pag: dat + dir, huecos, extra: S.dia?.[D]?.extra ?? [], cruce: A?.cruce ?? 0, dif: cmR(fact - dat - dir - (A?.cruce ?? 0)), abonos, otros, ntx: ptx.length };
 }
 /* novedades del día, cada una con qué pasó y cómo se soluciona, en palabras de recepción */
 var turFc = f => f ? `${turFl(f)}` : "";
@@ -13592,10 +13608,14 @@ function turNovs(R) {
       "Si fue anulada, regístrela como «Factura anulada».",
       "Si es de otro turno, suba la auditoría de ese turno.",
       "Al registrarla o subir la auditoría, esta novedad desaparece sola."] });
+  /* 1c) facturas que no se sabe qué vendieron: recepción lo revisa y lo confirma */
+  for (const f of (R.A?.F ?? []).filter(f => !turTipoVenta(f, R.S))) N.push({ k: "t|" + f.fac, tipo: "Venta sin identificar", v: f.v,
+    que: `La factura ${f.fac} del apartamento ${f.apto} por ${turP(f.v)} (${f.rec}, ${f.h}) no dice en la auditoría qué se vendió: no se sabe si es manilla azul, sobrecupo, manilla blanca de goma u otra cosa.`,
+    pasos: [`Revise la factura ${f.fac} en Siigo o en el software de manillas.`, "En «Cruce factura por factura», en la columna «Qué se vendió», elija lo que corresponde.", "Al confirmarlo, esta novedad desaparece sola."] });
   /* 2) facturas sin pago */
   for (const c of R.sinPago) {
     if (!c.fac) { N.push({ k: c.k, tipo: "Facturado sin pago", que: `${c.nom} tiene ${c.n > 1 ? c.n + " facturas" : "una factura"} en Siigo por ${turP(c.v)} y no se encontró un pago de ese valor en el datáfono ni en el banco.`, pasos: ["Pida el voucher o el comprobante de la transferencia y revise si el pago se hizo por otro valor o en otro día.", "Si no pagó, cóbrele hoy mismo y escriba aquí cómo pagó."], v: c.v }); continue; }
-    let dat = /DAT[AÁ]FONO|TARJETA/i.test(c.medio), base = `La factura ${c.fac} del apartamento ${c.apto} por ${turP(c.v)}, hecha por ${c.rec} el ${turFl(c.f)} a las ${c.h}, quedó registrada como «${c.medio}»${c.fr ? ` (${c.fr})` : ""}`;
+    let dat = /DAT[AÁ]FONO|TARJETA/i.test(c.medio), base = `La factura ${c.fac}${c.tv ? ` (${c.tv.toLowerCase()})` : ""} del apartamento ${c.apto} por ${turP(c.v)}, hecha por ${c.rec} el ${turFl(c.f)} a las ${c.h}, quedó registrada como «${c.medio}»${c.fr ? ` (${c.fr})` : ""}`;
     let que = dat ? `${base} con la tarjeta terminada en ${c.t4 || "(sin número)"}${c.sop ? ` y voucher ${c.sop}` : ""}, pero en Plink no hay ningún pago con esa tarjeta por ese valor ni ese día ni el anterior.`
       : `${base}${c.sop ? ` con soporte ${c.sop}` : ""}, pero en la cuenta de manillas no entró ningún pago de ese valor ese día (ni sumando dos o tres pagos).`;
     let pasos = dat ? [
@@ -13676,6 +13696,7 @@ function TurPantalla({ ses, notificar }) {
     setOc("");
   };
   let reabrir = async () => { setOc("cerrar"); try { await guardarDia({ cierre: null }); notificar("ok", "El día quedó abierto otra vez."); } catch (e) { notificar("error", "No se pudo: " + (e?.message ?? e)); } setOc(""); };
+  let confirmarTipo = async (fac, t) => { setOc("tipo"); try { let T = { ...(S.dia[D]?.tipos ?? {}) }; t ? T[fac] = t : delete T[fac]; await guardarDia({ tipos: T }); notificar("ok", t ? `${fac}: ${t}.` : `${fac}: se quitó la confirmación.`); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } setOc(""); };
   let guardarExtra = async L => { setOc("extra"); try { await guardarDia({ extra: L }); notificar("ok", "Facturas fuera del software actualizadas."); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } setOc(""); };
   let agregarExtra = async () => {
     let fac = ex.fac.trim().toUpperCase().replace(/\s+/g, ""), anul = ex.tipo === "Factura anulada", v = anul ? 0 : Math.round(+String(ex.v).replace(/[^\d]/g, ""));
@@ -13713,15 +13734,15 @@ function TurPantalla({ ses, notificar }) {
         [[R.s ? "Facturado en Siigo" : "Facturado según las auditorías", R.fact, !0],
          ["(−) Pagado con datáfono este día (Plink, valor de la venta)", -R.dat],
          ["(−) QR, Nequi y transferencias que entraron este día (banco)", -R.dir],
-         ...(R.A?.antes ?? []).map(p => [`(−) Factura ${p.fac} de este día pagada el ${turFl(p.d)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, -p.v]),
-         ...(R.A?.despues ?? []).map(p => [`(+) Pago de este día que es de la factura ${p.fac} del ${turFl(p.ff)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, p.v]),
+         ...(R.A?.antes ?? []).map(p => [`(−) Factura ${p.fac}${p.tv ? " · " + p.tv : ""} de este día pagada el ${turFl(p.d)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, -p.v]),
+         ...(R.A?.despues ?? []).map(p => [`(+) Pago de este día que es de la factura ${p.fac}${p.tv ? " · " + p.tv : ""} del ${turFl(p.ff)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, p.v]),
          ["= Diferencia", R.dif, !0]].map(([t, v, b], i) => h("tr", { key: i }, h("td", null, b ? h("b", null, t) : t), h("td", num, b ? h("b", null, turP(v)) : turP(v)))))),
       Math.abs(R.dif) >= 1 && h("p", { style: { marginBottom: 0 } }, R.dif > 0 ? "Hay facturas sin su pago" : "Entró plata que no tiene factura", ": la explicación de cada caso está en las novedades del día."),
       Math.abs(R.dif) < 1 && h("p", { className: "tenue", style: { marginBottom: 0 } }, "Todo lo facturado este día tiene su pago.")),
     R.A && (R.A.antes.length > 0 || R.A.despues.length > 0) && h("section", { className: "panel" }, h("h3", { style: { marginTop: 0 } }, "Ventas de medianoche (pago y factura en días distintos)"),
       h("ul", { style: { margin: 0, paddingLeft: 20 } },
-        R.A.antes.map(p => h("li", { key: "a" + p.k }, `La factura ${p.fac} (apto ${p.apto}) es de este día, pero el pago con ${p.dat ? "tarjeta ··" + p.t4 : p.medio} por ${turP(p.v)} quedó el ${turFl(p.d)}. Se suma a lo pagado de este día.`)),
-        R.A.despues.map(p => h("li", { key: "d" + p.k }, `El pago con ${p.dat ? "tarjeta ··" + p.t4 : p.medio} por ${turP(p.v)} de este día corresponde a la factura ${p.fac} (apto ${p.apto}) del ${turFl(p.ff)}. Se resta de lo pagado de este día.`))),
+        R.A.antes.map(p => h("li", { key: "a" + p.k }, `La factura ${p.fac} (apto ${p.apto}${p.tv ? ", " + p.tv.toLowerCase() : ""}) es de este día, pero el pago con ${p.dat ? "tarjeta ··" + p.t4 : p.medio} por ${turP(p.v)} quedó el ${turFl(p.d)}. Se suma a lo pagado de este día.`)),
+        R.A.despues.map(p => h("li", { key: "d" + p.k }, `El pago con ${p.dat ? "tarjeta ··" + p.t4 : p.medio} por ${turP(p.v)} de este día corresponde a la factura ${p.fac} (apto ${p.apto}${p.tv ? ", " + p.tv.toLowerCase() : ""}) del ${turFl(p.ff)}. Se resta de lo pagado de este día.`))),
       h("p", { className: "tenue", style: { fontSize: 12.5, marginBottom: 0 } }, "Pasa cuando la tarjeta se pasa antes de las 12 de la noche y la factura sale después (o al revés). No es un faltante.")),
     h("section", { className: "panel" },
       h("div", { className: "panel-tit" }, h("h2", null, N.length ? `Novedades del día (${abiertas.length} por resolver)` : "Novedades del día"),
@@ -13769,8 +13790,10 @@ function TurPantalla({ ses, notificar }) {
       h("summary", { style: { cursor: "pointer", fontWeight: 700 } }, `Cruce factura por factura (${R.A.F.length - R.A.sinPago.length} de ${R.A.F.length} con su pago)`),
       h("p", { className: "tenue", style: { fontSize: 12.5 } }, "Datáfono: por los 4 últimos dígitos de la tarjeta y el valor (el mismo día o el anterior, por las ventas de medianoche). Transferencias: por valor en el banco; si no aparece, por dos o tres pagos que sumen la factura."),
       h("div", { className: "tabla-scroll" }, h("table", { className: "t-datos" },
-        h("thead", null, h("tr", null, ["Factura", "Hora", "Apto", "Recepción", "Medio (auditoría)", "Valor", "Pagó con", "Detalle del pago"].map((t, i) => h("th", { key: i, className: i === 5 ? "a-right" : null }, t)))),
-        h("tbody", null, R.A.F.map(f => h("tr", { key: f.fac }, h("td", null, f.fac, f.extra && h("span", { className: "tenue" }, ` (${f.tipo})`)), h("td", null, f.h), h("td", null, f.apto), h("td", null, f.rec),
+        h("thead", null, h("tr", null, ["Factura", "Qué se vendió", "Hora", "Apto", "Recepción", "Medio (auditoría)", "Valor", "Pagó con", "Detalle del pago"].map((t, i) => h("th", { key: i, className: i === 6 ? "a-right" : null }, t)))),
+        h("tbody", null, R.A.F.map(f => h("tr", { key: f.fac }, h("td", null, f.fac),
+          h("td", null, (() => { let tv = turTipoVenta(f, S), sel = h("select", { value: S.dia[D]?.tipos?.[f.fac] ?? "", disabled: !puede || cerrado, onChange: e => confirmarTipo(f.fac, e.target.value) }, h("option", { value: "" }, tv ? "Cambiar…" : "Confirmar qué se vendió…"), TUR_TIPOS_VENTA.map(t => h("option", { key: t, value: t }, t)));
+            return tv ? h("span", null, tv.t, tv.conf && h("span", { className: "tenue" }, " (confirmado)"), puede && !cerrado && !f.extra && h("details", { style: { display: "inline-block", marginLeft: 6 } }, h("summary", { className: "tenue", style: { cursor: "pointer", fontSize: 12 } }, "corregir"), sel)) : h("span", null, h("span", { className: "est est-atencion" }, "Sin identificar"), " ", sel); })()), h("td", null, f.h), h("td", null, f.apto), h("td", null, f.rec),
           h("td", null, f.medio.replace(/Datafono - /i, "") + (f.t4 ? ` ··${f.t4}` : "")), h("td", num, turP(f.v)),
           h("td", null, f.pagos.length ? f.pagos.map(p => p.medio + (p.d !== f.f ? ` (${p.d.slice(8)}/${p.d.slice(5, 7)})` : "")).join(" + ") : h("span", { className: "est est-alerta" }, "Sin pago")),
           h("td", { className: "tenue" }, f.pagos.map(p => `${p.det} ${turP(p.v)}`).join(" · ")))))))),
