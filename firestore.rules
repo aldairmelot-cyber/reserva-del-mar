@@ -7,7 +7,7 @@ rules_version = '2';
 //    _roles/<correo> con su perfil: 'consejo', 'revisor', 'admin' o 'cartera'. Solo lee, según su perfil:
 //      consejo  → estados financieros, presupuesto, aclaraciones (sin cartera, impuestos ni archivos cargados).
 //      admin    → lo del consejo + cartera e impuestos.
-//      recepcion → solo Turismo › Ventas diarias: lee y ESCRIBE tur_siigo, tur_plink, tur_banco y tur_dia (no puede reabrir un día: eso lo hace el editor).
+//      recepcion → solo Turismo › Ventas diarias: lee y ESCRIBE tur_aud, tur_siigo, tur_plink, tur_banco y tur_dia (no puede reabrir un día: eso lo hace el editor).
 //      cartera  → solo el módulo de Cartera: cartera, cuentas de cobro (fv_idx, fv_pdf) y la configuración (logo, NIT).
 //                 En consignaciones por identificar lee la lista que publica contabilidad (cxi_pub) y ESCRIBE su gestión:
 //                 en gestión / resuelta con la unidad, el soporte y la explicación (cxi_gest, cxi_sop).
@@ -55,7 +55,7 @@ service cloud.firestore {
       return ['cxi_pub', 'cxi_gest', 'cxi_sop'];
     }
     function turismo() {
-      return ['tur_siigo', 'tur_plink', 'tur_banco', 'tur_dia', 'tur_cfg'];
+      return ['tur_siigo', 'tur_plink', 'tur_banco', 'tur_dia', 'tur_aud', 'tur_cfg'];
     }
     function archivos() {
       return ['_archivos', '_archivos_partes', 'archivos_cargados'];
@@ -121,6 +121,7 @@ service cloud.firestore {
     match /tur_siigo/{id} { allow create, update: if consulta() && perfil() == 'recepcion'; }
     match /tur_plink/{id} { allow create, update: if consulta() && perfil() == 'recepcion'; }
     match /tur_banco/{id} { allow create, update: if consulta() && perfil() == 'recepcion'; }
+    match /tur_aud/{id} { allow create, update: if consulta() && perfil() == 'recepcion'; }
     match /tur_dia/{id} { allow create, update: if consulta() && perfil() == 'recepcion'
                           && (!('cierre' in request.resource.data) || request.resource.data.cierre == null || request.resource.data.cierre.por == correo()); }
     // Informe de gestión mensual: la administración lo diligencia con su propio correo.
