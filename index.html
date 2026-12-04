@@ -13502,7 +13502,10 @@ function turCruceAud(D, S) {
     sol && casar(f, sol);
   }
   let FD = F.filter(f => f.f === D), PD = P.filter((p, i) => p.d === D && libre[i]);
-  return { F: FD, sinPago: FD.filter(f => !f.pagos.length), sinFact: PD };
+  /* ventas de medianoche: facturas de este día pagadas otro día, y pagos de este día que cubren facturas de otro día */
+  let antes = FD.flatMap(f => f.pagos.filter(p => p.d !== D).map(p => ({ ...p, fac: f.fac, apto: f.apto })));
+  let despues = F.filter(f => f.f !== D).flatMap(f => f.pagos.filter(p => p.d === D).map(p => ({ ...p, fac: f.fac, apto: f.apto, ff: f.f })));
+  return { F: FD, sinPago: FD.filter(f => !f.pagos.length), sinFact: PD, antes, despues, cruce: cmR(antes.reduce((x, p) => x + p.v, 0) - despues.reduce((x, p) => x + p.v, 0)) };
 }
 /* cruce de un día */
 function turCalcular(D, S) {
@@ -13529,7 +13532,7 @@ function turCalcular(D, S) {
   movs.filter(m => m.t === "dat").forEach(m => { let f = cmFr(m.d.replace(/ABONO NETO|EST\.? AFILIADOS/gi, "")); (fr[f] ??= { plink: 0, n: 0, banco: 0, bruto: 0 }); fr[f].banco += m.v; });
   let abonos = Object.entries(fr).map(([f, x]) => ({ fr: f, ...x, dif: cmR(x.banco - x.plink) }));
   let otros = movs.filter(m => m.v > 0 && m.t !== "dir" && m.t !== "dat");
-  return { D, s, b, tieneP, C, P, A, totAud, sinPago, sinFact, fact, dat, dir, pag: dat + dir, dif: cmR(fact - dat - dir), abonos, otros, ntx: ptx.length };
+  return { D, s, b, tieneP, C, P, A, totAud, sinPago, sinFact, fact, dat, dir, pag: dat + dir, cruce: A?.cruce ?? 0, dif: cmR(fact - dat - dir - (A?.cruce ?? 0)), abonos, otros, ntx: ptx.length };
 }
 /* novedades del día, cada una con qué pasó y cómo se soluciona, en palabras de recepción */
 var turFc = f => f ? `${turFl(f)}` : "";
@@ -13661,7 +13664,22 @@ function TurPantalla({ ses, notificar }) {
       tarjeta("Facturado en Siigo", turP(R.fact), R.A ? `${R.A.F.length} facturas en las auditorías (${turP(R.totAud)})` : `${R.C.length} clientes`),
       tarjeta("Pagado con datáfono", turP(R.dat), `${R.ntx} pagos con tarjeta (valor de la venta)`),
       tarjeta("QR, Nequi y transferencias", turP(R.dir), `${R.P.length - R.ntx} pagos en el banco`),
-      tarjeta("Diferencia", turP(R.dif), Math.abs(R.dif) < 1 ? "Cuadra" : R.dif > 0 ? "Se facturó más de lo que se pagó" : "Entró más plata de la facturada", Math.abs(R.dif) < 1 ? "#15803d" : "#b91c1c")),
+      tarjeta("Diferencia", turP(R.dif), (Math.abs(R.dif) < 1 ? "Cuadra" : R.dif > 0 ? "Se facturó más de lo que se pagó" : "Entró más plata de la facturada") + (R.A && (R.A.antes.length || R.A.despues.length) ? ". Ya tiene en cuenta las ventas de medianoche (ver abajo)" : ""), Math.abs(R.dif) < 1 ? "#15803d" : "#b91c1c")),
+    (R.s || R.A) && h("section", { className: "panel" }, h("h3", { style: { marginTop: 0 } }, "Cuadre del día"),
+      h("table", { className: "t-datos", style: { maxWidth: 760 } }, h("tbody", null,
+        [[R.s ? "Facturado en Siigo" : "Facturado según las auditorías", R.fact, !0],
+         ["(−) Pagado con datáfono este día (Plink, valor de la venta)", -R.dat],
+         ["(−) QR, Nequi y transferencias que entraron este día (banco)", -R.dir],
+         ...(R.A?.antes ?? []).map(p => [`(−) Factura ${p.fac} de este día pagada el ${turFl(p.d)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, -p.v]),
+         ...(R.A?.despues ?? []).map(p => [`(+) Pago de este día que es de la factura ${p.fac} del ${turFl(p.ff)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, p.v]),
+         ["= Diferencia", R.dif, !0]].map(([t, v, b], i) => h("tr", { key: i }, h("td", null, b ? h("b", null, t) : t), h("td", num, b ? h("b", null, turP(v)) : turP(v)))))),
+      Math.abs(R.dif) >= 1 && h("p", { style: { marginBottom: 0 } }, R.dif > 0 ? "Hay facturas sin su pago" : "Entró plata que no tiene factura", ": la explicación de cada caso está en las novedades del día."),
+      Math.abs(R.dif) < 1 && h("p", { className: "tenue", style: { marginBottom: 0 } }, "Todo lo facturado este día tiene su pago.")),
+    R.A && (R.A.antes.length > 0 || R.A.despues.length > 0) && h("section", { className: "panel" }, h("h3", { style: { marginTop: 0 } }, "Ventas de medianoche (pago y factura en días distintos)"),
+      h("ul", { style: { margin: 0, paddingLeft: 20 } },
+        R.A.antes.map(p => h("li", { key: "a" + p.k }, `La factura ${p.fac} (apto ${p.apto}) es de este día, pero el pago con ${p.dat ? "tarjeta ··" + p.t4 : p.medio} por ${turP(p.v)} quedó el ${turFl(p.d)}. Se suma a lo pagado de este día.`)),
+        R.A.despues.map(p => h("li", { key: "d" + p.k }, `El pago con ${p.dat ? "tarjeta ··" + p.t4 : p.medio} por ${turP(p.v)} de este día corresponde a la factura ${p.fac} (apto ${p.apto}) del ${turFl(p.ff)}. Se resta de lo pagado de este día.`))),
+      h("p", { className: "tenue", style: { fontSize: 12.5, marginBottom: 0 } }, "Pasa cuando la tarjeta se pasa antes de las 12 de la noche y la factura sale después (o al revés). No es un faltante.")),
     h("section", { className: "panel" },
       h("div", { className: "panel-tit" }, h("h2", null, N.length ? `Novedades del día (${abiertas.length} por resolver)` : "Novedades del día"),
         h("div", { className: "acciones" }, puede && !cerrado && N.length > 0 && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: guardarNotas }, oc === "notas" ? "Guardando…" : "Guardar novedades"))),
