@@ -3351,6 +3351,8 @@ async function cmLeerArchivo(f) {
   if (/\.(csv|txt)$/i.test(n) || buf[0] !== 80) { let B = cmLeerBancoCsv(new TextDecoder("latin1").decode(buf), n); if (B) return B; }
   let sh = await cmXlsx(buf), x = cmLeerPlink(sh, n) ?? cmLeerSiigo(sh, n) ?? cblLeerLibroXlsx(sh, n);
   if (x) return x;
+  /* el CSV del banco abierto y guardado en Excel: cada linea queda en la columna A */
+  for (const rows of Object.values(sh)) { let B = cmLeerBancoCsv((rows ?? []).map(r => (r ?? []).map(c => c ?? "").join(",")).join("\n"), n); if (B) return B; }
   throw new Error(`"${n}": no se reconoce. Use el movimiento de Bancolombia en PDF o CSV, el reporte Plink (Reporte Conciliar, Excel) el informe "Ventas por cliente" de Siigo (Excel) o el libro auxiliar de World Office (PDF o Excel).`);
 }
 function CmCarga({ idx, cfg, ses, soloLectura, notificar, procesar, quitar, guardarCfg, ver }) {
