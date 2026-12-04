@@ -11027,11 +11027,99 @@ async function cxLeer(ses, ent, avance) {
       libChk.push({ libro: t.meta.etiqueta ?? t.meta.archivo, desde: t.meta.desde, hasta: t.meta.hasta, ini: -(+C[ci][2] || 0), fin: -(+C[ci][3] || 0), neto: Math.round(neto * 100) / 100 });
     }
   }
+  /* el auxiliar de la 13059501 que contabilidad carga en esta pantalla manda sobre los libros para esa cuenta en su periodo:
+     así la lista queda igual a World Office sin volver a cargar el libro completo del año */
+  let aux = null; try { let d = await ses.store.get(CXI_AUX); aux = d?.j ? JSON.parse(d.j) : null; } catch { aux = null; }
+  if (aux && Array.isArray(aux.movs)) {
+    let cta = String(aux.cta), fd = +aux.desde.replace(/-/g, ""), fh = +aux.hasta.replace(/-/g, "");
+    /* el PDF corta la nota y el tercero: si el libro trae el mismo recibo, se conserva su texto completo (sirve para las pistas) */
+    let prev = new Map(), kk = (doc, f, v) => `${doc}|${f}|${Math.round(v)}`;
+    for (const x of pool) x.cta === cta && x.f >= fd && x.f <= fh && prev.set(kk(x.doc, x.f, x.v), x);
+    pool = pool.filter(x => !(x.cta === cta && x.f >= fd && x.f <= fh));
+    for (const m of aux.movs) { let v = Math.round((m.cr - m.db) * 100) / 100, doc = cxDoc(m.doc), b = prev.get(kk(doc, m.f, v)); pool.push({ cta, f: m.f, ter: b && b.ter.length > m.ter.length ? b.ter : m.ter, nota: b && b.nota.length > m.nota.length ? b.nota : m.nota, doc, v }); }
+    libChk = libChk.filter(b => b.desde < aux.desde);
+    libChk.push({ libro: `el auxiliar de la ${cta} cargado en esta pantalla`, desde: aux.desde, hasta: aux.hasta, ini: aux.ini, fin: aux.fin, neto: Math.round(aux.movs.reduce((s, m) => s + m.cr - m.db, 0) * 100) / 100 });
+    saldo = { v: aux.fin, cta, hasta: aux.corte };
+    aux.corte > hasta && (hasta = aux.corte);
+  }
   /* pagos de cada propietario: recibos con un solo propietario y valor en bancos */
   let pagos = [];
   for (const [k, b] of banco) { let d = duenos.get(k); if (d && d.size === 1) pagos.push({ ter: [...d][0], f: b.f, doc: b.doc, v: Math.round(b.v), notas: b.notas }); }
   let s2805 = Math.round(pool.filter(x => /^2805/.test(x.cta)).reduce((s, x) => s + x.v, 0) * 100) / 100;
-  return { pool, pagos, cuotas, saldo, s2805, libChk, hasta, libros: tramos.map(t => t.meta.etiqueta ?? t.meta.archivo) };
+  return { pool, pagos, cuotas, saldo, s2805, libChk, hasta, libros: tramos.map(t => t.meta.etiqueta ?? t.meta.archivo),
+    aux: aux && Array.isArray(aux.movs) ? { archivo: aux.archivo, cta: aux.cta, desde: aux.desde, hasta: aux.hasta, corte: aux.corte, impreso: aux.impreso ?? null, cargadoEn: aux.cargadoEn, por: aux.por ?? "", n: aux.movs.length, fin: aux.fin } : null };
+}
+
+/* ---------- auxiliar de la 13059501 (PDF o Excel de World Office) ---------- */
+var CXI_AUX = "cxi_pub/aux13059501";
+var cxNumCo = t => Number(String(t).replace(/\./g, "").replace(",", "."));
+async function cxLineasPdf(bytes) {
+  let pdfjs = await cmPdfJs(), doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: !1 }).promise, out = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    let tc = await (await doc.getPage(p)).getTextContent(), its = [];
+    for (const it of tc.items) { let s = it.str ?? ""; if (!s.trim()) continue; its.push({ x: it.transform[4], y: it.transform[5], w: it.width || 0, s }); }
+    let L = [];
+    for (const it of its.sort((a, b) => b.y - a.y || a.x - b.x)) { let l = L.find(l => Math.abs(l.y - it.y) <= 2.5); l ? l.it.push(it) : L.push({ y: it.y, it: [it] }); }
+    L.sort((a, b) => b.y - a.y);
+    for (const l of L) { l.it.sort((a, b) => a.x - b.x); let t = "", fin = null; for (const i of l.it) { t += fin == null ? i.s : (i.x - fin > 0.8 ? " " : "") + i.s; fin = i.x + i.w; } out.push(t.replace(/\s+/g, " ").trim()); }
+  }
+  return out;
+}
+/* lee el auxiliar y devuelve los movimientos de la cuenta 130595xx; valida que saldo inicial + movimientos = saldo final */
+async function cxLeerAuxArchivo(file) {
+  let u = new Uint8Array(await file.arrayBuffer()), esPdf = String.fromCharCode(...u.slice(0, 4)) === "%PDF";
+  let r = { archivo: file.name, cta: "", desde: "", hasta: "", impreso: null, movs: [], iniDeb: null, finDeb: null, tot: null };
+  let iso = (d, m, a) => `${a}-${m}-${d}`;
+  if (esPdf) {
+    let L = await cxLineasPdf(u), cta = "", NUM = "(-?[\\d.]*\\d,\\d{2})";
+    let reMov = new RegExp(`^(.*?)\\s*(\\d{2})\\/(\\d{2})\\/(\\d{4})\\s+(.*?)\\s+([A-Za-z]{1,4}(?:\\s[A-Za-z]{1,4})?)\\s+(\\d+)\\s+${NUM}\\s+${NUM}\\s+${NUM}$`);
+    for (const t of L) {
+      let m;
+      if (!r.desde && (m = t.match(/entre el (\d{2})\/(\d{2})\/(\d{4}) y el (\d{2})\/(\d{2})\/(\d{4})/i))) { r.desde = iso(m[1], m[2], m[3]); r.hasta = iso(m[4], m[5], m[6]); continue; }
+      if ((m = t.match(/Impresi.n:?\s*(\d{2})\/(\d{2})\/(\d{4})/i))) { r.impreso = iso(m[1], m[2], m[3]); continue; }
+      if ((m = t.match(new RegExp(`^Total para (\\d{6,10}).*?${NUM}\\s+${NUM}\\s+${NUM}$`)))) { if (/^130595/.test(m[1])) r.tot = { db: cxNumCo(m[2]), cr: cxNumCo(m[3]), saldo: cxNumCo(m[4]) }; cta = ""; continue; }
+      if ((m = t.match(/^(\d{6,10})\s+[A-ZÁÉÍÓÚÑ]/)) && !/\d{2}\/\d{2}\/\d{4}/.test(t)) { cta = m[1]; /^130595/.test(cta) && (r.cta = cta); continue; }
+      if (!/^130595/.test(cta)) continue;
+      if (/saldo inicial/i.test(t)) { let n = t.match(new RegExp(NUM + "$")); n && (r.iniDeb = cxNumCo(n[1])); continue; }
+      if ((m = t.match(reMov))) {
+        let nota = m[5].replace(/\s*\([A-Z]{2,5}-\d+\)\s*$/, "").trim(), db = cxNumCo(m[8]), cr = cxNumCo(m[9]), sal = cxNumCo(m[10]);
+        r.iniDeb == null && !r.movs.length && (r.iniDeb = Math.round((sal - (db - cr)) * 100) / 100);
+        r.movs.push({ f: +(m[4] + m[3] + m[2]), ter: m[1].trim(), nota, doc: `${m[6].toUpperCase()} ${m[7]}`, db, cr });
+        r.finDeb = sal;
+      }
+    }
+    if (!r.cta) throw new Error(`${file.name}: no se encontró la cuenta 13059501 en el auxiliar.`);
+    if (r.tot) {
+      let db = r.movs.reduce((s, x) => s + x.db, 0), cr = r.movs.reduce((s, x) => s + x.cr, 0);
+      if (Math.abs(db - r.tot.db) > 1 || Math.abs(cr - r.tot.cr) > 1) throw new Error(`${file.name}: se leyeron débitos ${pe(Math.round(db))} y créditos ${pe(Math.round(cr))}, pero el total del auxiliar dice ${pe(Math.round(r.tot.db))} y ${pe(Math.round(r.tot.cr))}. No se cargó nada.`);
+      r.finDeb = r.tot.saldo;
+    }
+  } else {
+    let aux = kC(await is(u), file.name), c = (aux.cuentas ?? []).find(c => /^130595/.test(String(c.codigo)));
+    if (!c) throw new Error(`${file.name}: no se encontró la cuenta 13059501 en el auxiliar.`);
+    r.cta = String(c.codigo); r.desde = aux.desde; r.hasta = aux.hasta; r.iniDeb = c.saldoInicial; r.finDeb = c.saldoFinal;
+    r.impreso = new Date(file.lastModified || Date.now()).toISOString().slice(0, 10);
+    r.movs = c.movs.map(m => ({ f: +String(m.fecha).replace(/-/g, "").slice(0, 8), ter: m.tercero, nota: m.nota, doc: m.doc, db: m.debito, cr: m.credito }));
+  }
+  if (!r.desde || !r.hasta) { let F = r.movs.map(x => x.f).sort(); if (!F.length) throw new Error(`${file.name}: no se pudo leer el periodo del auxiliar.`); r.desde = r.desde || cxF(F[0]); r.hasta = r.hasta || cxF(F[F.length - 1]); }
+  r.iniDeb ??= 0; r.finDeb ??= r.iniDeb;
+  let ini = -r.iniDeb, fin = -r.finDeb, neto = r.movs.reduce((s, x) => s + x.cr - x.db, 0);
+  if (Math.abs(ini + neto - fin) > 1) throw new Error(`${file.name}: el saldo inicial (${pe(Math.round(ini))}) más los movimientos leídos (${pe(Math.round(neto))}) no da el saldo final (${pe(Math.round(fin))}). No se cargó nada.`);
+  let corte = r.impreso && r.impreso < r.hasta ? r.impreso : r.hasta;
+  return { archivo: r.archivo, cta: r.cta, desde: r.desde, hasta: r.hasta, impreso: r.impreso, corte, ini: Math.round(ini * 100) / 100, fin: Math.round(fin * 100) / 100, movs: r.movs };
+}
+
+/* el listado tiene que sumar lo mismo que la cuenta: lo que los libros no permiten casar (identificaciones sin su consignación,
+   libros que no cuadran) va en una línea de ajuste visible, no repartido entre consignaciones */
+function cxConAjuste(H, P, L) {
+  if (!H.saldo) return L;
+  let real = H.saldo.v + (H.s2805 || 0), det = L.reduce((s, x) => s + x.v, 0), d = Math.round(real - det);
+  if (Math.abs(d) < 10) return L;
+  let sinA = (P.sinAsociar ?? []).reduce((s, x) => s + x.r, 0), F = (P.sinAsociar ?? []).map(x => x.f), chk = H.libChk ?? [], rotos = [];
+  chk.forEach((b, i) => { let r = (i > 0 && Math.abs(b.ini - chk[i - 1].fin) >= 1) || Math.abs(b.fin - (b.ini + b.neto)) >= 1; r && (rotos.push(b.libro), F.push(+b.hasta.replace(/-/g, ""))); });
+  let f = F.length ? Math.max(...F) : Math.min(...L.map(x => x.f));
+  let porque = `El detalle de consignaciones suma ${"$" + pe(Math.round(det))} y la cuenta tiene ${"$" + pe(Math.round(real))}. La diferencia sale de ${[sinA >= 1 ? `${P.sinAsociar.length} identificaciones o castigos que rebajaron la cuenta sin que su consignación esté en los libros cargados ($${pe(Math.round(sinA))})` : "", rotos.length ? `libros que no cuadran solos (${rotos.join(", ")})` : ""].filter(Boolean).join(" y ") || "movimientos que no casan"}. No se le carga a ninguna consignación en particular: se depura volviendo a exportar y cargar completos esos libros.`;
+  return [{ aj: !0, k: "AJUSTE|cuadre", doc: "AJUSTE", f, fo: null, v: d, r: d, cta: H.saldo.cta, ter: "", nota: "Ajuste para que el listado sume lo mismo que la cuenta", duenos: [], cands: [], seg: "sin", porque, corto: "Ajuste de cuadre: no es una consignación" }, ...L];
 }
 
 /* consignaciones que siguen sin identificar.
@@ -11285,12 +11373,26 @@ function CxiPantalla({ ses, config, notificar, soloLectura }) {
   let h = cxH, [X, setX] = Ve.useState(null), [prog, setProg] = Ve.useState(""), [err, setErr] = Ve.useState(""), [seg, setSeg] = Ve.useState({}), [gest, setGest] = Ve.useState({}), [fil, setFil] = Ve.useState("todas"), [oc, setOc] = Ve.useState(null), [estSel, setEstSel] = Ve.useState("activas");
   let [anioSel, setAnioSel] = Ve.useState("todos"), [q, setQ] = Ve.useState(""), [abierta, setAbierta] = Ve.useState(null), [plegados, setPlegados] = Ve.useState({}), [pubOk, setPubOk] = Ve.useState(null);
   let esEditor = !efConsulta(), puedeGestionar = esEditor || efPerfil() === "cartera";
+  let auxRef = Ve.useRef(null);
+  let cargarAux = async file => {
+    if (!file) return;
+    setOc("aux");
+    try {
+      let A = await cxLeerAuxArchivo(file);
+      A.cargadoEn = new Date().toISOString(); A.por = cxQuien().nombre;
+      await ses.store.set(CXI_AUX, { j: JSON.stringify(A) });
+      notificar("ok", `Auxiliar de la ${A.cta} cargado: ${A.movs.length} movimientos, saldo ${"$" + pe(Math.round(A.fin))} al ${cbFecha(A.corte)}. Recalculando…`);
+      setOc(null); cargar(); return;
+    } catch (e) { notificar("error", e?.message ?? String(e)); }
+    setOc(null); auxRef.current && (auxRef.current.value = "");
+  };
+  let quitarAux = async () => { setOc("auxq"); try { await ses.store.del(CXI_AUX); notificar("ok", "Se quitó el auxiliar: la lista vuelve a salir solo de los libros cargados."); setOc(null); cargar(); return; } catch (e) { notificar("error", "No se pudo: " + (e?.message ?? e)); } setOc(null); };
   let leerGest = async () => { try { let L = await ses.store.list("cxi_gest"); setGest(Object.fromEntries(L.map(d => [d.data.k, d.data]))); } catch { setGest({}); } };
   /* contabilidad calcula con los libros y publica la lista; los perfiles de consulta leen la lista publicada */
   let publicar = async (H, L, P) => {
     let duenos = new Set(L.flatMap(x => (x.cands ?? []).map(o => o.ter).concat(x.duenos)));
     let pub = { calculado: new Date().toISOString(), por: cxQuien().nombre, hasta: H.hasta, libros: H.libros, saldo: H.saldo, s2805: H.s2805,
-      L: L.map(x => ({ k: x.k, f: x.f, fo: x.fo ?? null, doc: x.doc, v: x.v, r: x.r, nota: x.nota, cta: x.cta, duenos: x.duenos, seg: x.seg, corto: x.corto, porque: x.porque, cands: x.cands })),
+      aux: H.aux, L: L.map(x => ({ k: x.k, f: x.f, fo: x.fo ?? null, doc: x.doc, v: x.v, r: x.r, nota: x.nota, cta: x.cta, duenos: x.duenos, seg: x.seg, corto: x.corto, porque: x.porque, cands: x.cands, ...(x.aj ? { aj: !0 } : {}) })),
       pagos: H.pagos.filter(p => duenos.has(p.ter)).map(p => ({ ter: p.ter, f: p.f, doc: p.doc, v: p.v })) };
     await ses.store.set("cxi_pub/lista", { j: JSON.stringify(pub) });
     return pub.calculado;
@@ -11306,7 +11408,7 @@ function CxiPantalla({ ses, config, notificar, soloLectura }) {
         setX({ ...P, pub: !0, sinAsociar: [], libChk: [] });
       } else {
         let H = await cxLeer(ses, config.entidad || "", setProg); setProg("Buscando los posibles dueños…"); await new Promise(r => setTimeout(r, 30));
-        let P = cxPendientes(H.pool), L = cxPistas(P.pend, P.pares, H);
+        let P = cxPendientes(H.pool), L = cxConAjuste(H, P, cxPistas(P.pend, P.pares, H));
         setX({ ...H, L, sinAsociar: P.sinAsociar });
         publicar(H, L, P).then(t => setPubOk(t)).catch(e => setPubOk("error: " + (e?.message ?? e)));
       }
@@ -11329,7 +11431,7 @@ function CxiPantalla({ ses, config, notificar, soloLectura }) {
   /* cuadre contra la contabilidad (solo con los libros a la vista: perfil editor) */
   let cu = (() => {
     if (!X.saldo || X.pub) return null;
-    let real = X.saldo.v + (X.s2805 || 0), det = sum(X.L), sinA = (X.sinAsociar ?? []).reduce((s, x) => s + x.r, 0), filas = [], chk = X.libChk ?? [];
+    let real = X.saldo.v + (X.s2805 || 0), det = sum(X.L.filter(x => !x.aj)), sinA = (X.sinAsociar ?? []).reduce((s, x) => s + x.r, 0), filas = [], chk = X.libChk ?? [];
     chk.forEach((b, i) => {
       i === 0 && Math.abs(b.ini) >= 1 && filas.push({ t: `Saldo inicial de ${b.libro} sin detalle de consignaciones`, v: b.ini });
       i > 0 && Math.abs(b.ini - chk[i - 1].fin) >= 1 && filas.push({ t: `El saldo inicial de ${b.libro} no es igual al saldo final de ${chk[i - 1].libro}`, v: b.ini - chk[i - 1].fin });
@@ -11338,13 +11440,13 @@ function CxiPantalla({ ses, config, notificar, soloLectura }) {
     let otra = real - (det - sinA + filas.reduce((s, f) => s + f.v, 0));
     /* el detalle va redondeado al peso por consignación: diferencias de pocos pesos son solo redondeo */
     Math.abs(otra) >= 10 && filas.push({ t: "Otras diferencias (traslados que no suman cero)", v: otra });
-    return { real, det, sinA, filas, cuadra: Math.abs(real - det) < 10 };
+    return { real, det, sinA, filas, cuadra: Math.abs(real - det) < 10, lista: sum(X.L) };
   })();
   let pagosDe = ter => (X.pagos ?? []).filter(p => p.ter === ter).sort((a, b) => b.f - a.f).slice(0, 6);
-  let bajarHtml = async () => { setOc("html"); try { let L = act.filter(x => anioSel === "todos" || cxAnio(x) === anioSel); await PO(ses, `Consignaciones_por_identificar_${anioSel === "todos" ? "" : anioSel + "_"}${hoy}.html`, new TextEncoder().encode(cxHtml(L, X, config, hoy)), notificar); } catch (e) { notificar("error", "No se pudo generar: " + (e?.message ?? e)); } setOc(null); };
+  let bajarHtml = async () => { setOc("html"); try { let L = act.filter(x => !x.aj && (anioSel === "todos" || cxAnio(x) === anioSel)); await PO(ses, `Consignaciones_por_identificar_${anioSel === "todos" ? "" : anioSel + "_"}${hoy}.html`, new TextEncoder().encode(cxHtml(L, X, config, hoy)), notificar); } catch (e) { notificar("error", "No se pudo generar: " + (e?.message ?? e)); } setOc(null); };
   let bajar = async () => { setOc("pdf"); try { let L = act.filter(x => anioSel === "todos" || cxAnio(x) === anioSel); await PO(ses, `Informe_consignaciones_por_identificar_${anioSel === "todos" ? "" : anioSel + "_"}${hoy}.pdf`, await en(cxDocPdf(L, X, config, hoy)), notificar); } catch (e) { notificar("error", "No se pudo generar: " + (e?.message ?? e)); } setOc(null); };
   let chip = (activo, txt, sub, onClick, key) => h("button", { key, type: "button", onClick, style: { textAlign: "left", padding: "8px 12px", borderRadius: 10, cursor: "pointer", border: activo ? "2px solid var(--acento, #1f6f78)" : "1px solid var(--linea, #ddd)", background: activo ? "var(--acento-suave, #e8f3f4)" : "var(--hoja, #fff)", minWidth: 120 } }, h("div", { style: { fontWeight: 700 } }, txt), h("div", { className: "tenue", style: { fontSize: 12 } }, sub));
-  let detalle = x => h("tr", { key: x.k + "-d" }, h("td", { colSpan: 6, style: { background: "var(--acento-suave, #f3f8f8)", padding: "12px 16px" } },
+  let detalle = x => x.aj ? h("tr", { key: x.k + "-d" }, h("td", { colSpan: 6, style: { background: "var(--acento-suave, #f3f8f8)", padding: "12px 16px" } }, h("b", null, "Línea de ajuste del cuadre"), h("p", { style: { margin: "4px 0" } }, x.porque))) : h("tr", { key: x.k + "-d" }, h("td", { colSpan: 6, style: { background: "var(--acento-suave, #f3f8f8)", padding: "12px 16px" } },
     h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 } },
       h("div", null, h("b", null, "Lo que dice el banco"), h("p", { style: { margin: "4px 0" } }, x.nota || "—"), h("div", { className: "tenue" }, `${x.doc} · registrado el ${cbFecha(cxF(x.f))} · cuenta ${x.cta}`)),
       h("div", null, h("b", null, "Posibles dueños y por qué"), !(x.cands ?? []).length ? h("p", { className: "tenue", style: { margin: "4px 0" } }, "Sin candidatos.") :
@@ -11352,7 +11454,7 @@ function CxiPantalla({ ses, config, notificar, soloLectura }) {
       x.duenos[0] && h("div", null, h("b", null, `Últimos pagos de ${cpmUnidad(x.duenos[0]).unidad}`), (() => { let P = pagosDe(x.duenos[0]); return !P.length ? h("p", { className: "tenue" }, "Sin pagos en los libros.") :
         h("table", { className: "t-datos", style: { marginTop: 4 } }, h("tbody", null, P.map((p, i) => h("tr", { key: i, style: Math.abs(p.v - x.v) <= 1 ? { fontWeight: 700 } : null }, h("td", null, cbFecha(cxF(p.f))), h("td", { className: "mono" }, p.doc), h("td", { className: "a-right num" }, pesos(p.v)))))); })())),
     h(CxiGestion, { key: x.k + (gest[x.k]?.fecha ?? "") + (gest[x.k]?.registrada?.fecha ?? ""), x, g: gest[x.k], ses, notificar, esEditor, puedeGestionar, onGuardado })));
-  let celdaGest = x => { let g = gest[x.k], e = estDe(x);
+  let celdaGest = x => { if (x.aj) return h("td", null, h("span", { className: "est est-info" }, "Ajuste de cuadre")); let g = gest[x.k], e = estDe(x);
     return h("td", { onClick: e2 => { e2.stopPropagation(); setAbierta(abierta === x.k ? null : x.k); } },
       h("label", { style: { cursor: "pointer", display: "flex", gap: 6, alignItems: "center" }, title: e === "pend" ? "Abrir para validar con el soporte" : "" },
         h("input", { type: "checkbox", readOnly: !0, checked: e === "resuelta" || e === "registrada", style: { pointerEvents: "none" } }),
@@ -11370,14 +11472,25 @@ function CxiPantalla({ ses, config, notificar, soloLectura }) {
         : "Pagos que llegaron al banco sin decir de quién son, con una pista del posible dueño. Toque una consignación para validarla: anote con quién habló y, cuando tenga el soporte y sepa de qué unidad es, márquela ✓ Resuelta. Contabilidad la registra y deja de salir aquí."),
       X.pub ? h("p", { className: "tenue" }, `Lista calculada por contabilidad el ${cbFecha(String(X.calculado).slice(0, 10))} con los libros hasta el ${cbFecha(X.hasta)}.`)
         : pubOk && h("p", { className: "tenue" }, String(pubOk).startsWith("error") ? `No se pudo publicar la lista para cartera (${pubOk.slice(7)}).` : "Lista publicada para cartera ✓"))),
+    esEditor && h("section", { className: "panel", style: { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" } },
+      h("div", { style: { flex: "1 1 420px" } },
+        h("b", null, "¿De dónde sale la cuenta 13059501? "),
+        X.aux ? h("span", null, `Del auxiliar ${X.aux.archivo}${X.aux.impreso ? `, sacado de World Office el ${cbFecha(X.aux.impreso)}` : ""}: ${X.aux.n} movimientos del ${cbFecha(X.aux.desde)} al ${cbFecha(X.aux.corte)}, saldo ${pesos(X.aux.fin)}. Cargado el ${cbFecha(String(X.aux.cargadoEn).slice(0, 10))}${X.aux.por ? " por " + X.aux.por : ""}.`)
+          : h("span", null, `De los libros auxiliares completos (${(X.libros ?? []).join(", ")}).`),
+        h("div", { className: "tenue", style: { fontSize: 13, marginTop: 4 } }, "Cada vez que cruce o registre consignaciones en World Office, saque el libro auxiliar de la 13059501 (PDF o Excel) y cárguelo aquí: la lista se recalcula sola y queda igual a la cuenta."),
+        X.aux && X.aux.impreso && (Date.now() - new Date(X.aux.impreso + "T12:00:00").getTime()) / 864e5 > 3 && h("div", { className: "aviso aviso-adv", style: { marginTop: 6 } }, h("p", { style: { margin: 0 } }, `El auxiliar es del ${cbFecha(X.aux.impreso)}: lo que se haya cruzado después todavía sale como pendiente. Cargue uno nuevo.`))),
+      h("label", { className: "btn btn-primario", style: { cursor: oc ? "wait" : "pointer" } }, oc === "aux" ? "Leyendo el auxiliar…" : "Cargar auxiliar de la 13059501",
+        h("input", { ref: auxRef, type: "file", accept: ".pdf,.xlsx,.xls,application/pdf", disabled: !!oc, style: { display: "none" }, onChange: e => cargarAux(e.target.files?.[0]) })),
+      X.aux && h("button", { type: "button", className: "btn btn-sm btn-quitar", disabled: !!oc, onClick: quitarAux }, oc === "auxq" ? "…" : "Quitar auxiliar")),
     h("div", { className: "kpis" },
       h("div", { className: "kpi" }, h("span", null, "Pendientes"), h("b", null, nE("pend")), h("small", null, vE("pend"))),
       h("div", { className: "kpi" }, h("span", null, "En gestión de cartera"), h("b", null, nE("gestion")), h("small", null, vE("gestion"))),
       h("div", { className: "kpi" }, h("span", null, esEditor ? "Resueltas · por registrar" : "Resueltas · esperando a contabilidad"), h("b", null, nE("resuelta")), h("small", null, vE("resuelta"))),
       h("div", { className: "kpi" }, h("span", null, "Con pista fuerte"), h("b", null, `${fuertes.length} · ${pesos(sum(fuertes))}`), h("small", null, "sin resolver")),
-      X.saldo && h("div", { className: "kpi" }, h("span", null, "Saldo contable real"), h("b", { className: "num" }, pesos(cu ? cu.real : X.saldo.v + (X.s2805 || 0))), h("small", null, `cuenta ${X.saldo.cta} al ${cbFecha(X.saldo.hasta)}${cu ? cu.cuadra ? " · cuadra con el detalle" : " · ver el cuadre" : ""}`))),
+      X.saldo && h("div", { className: "kpi" }, h("span", null, "Saldo contable real"), h("b", { className: "num" }, pesos(cu ? cu.real : X.saldo.v + (X.s2805 || 0))), h("small", null, `cuenta ${X.saldo.cta} al ${cbFecha(X.saldo.hasta)}${cu ? Math.abs(cu.lista - cu.real) < 10 ? " · el listado suma lo mismo ✓" : " · ver el cuadre" : ""}`))),
     cu && !cu.cuadra && h("section", { className: "panel" },
       h("h3", { style: { marginTop: 0 } }, "Cuadre con la contabilidad"),
+      X.L.some(x => x.aj) && h("div", { className: "aviso aviso-adv", style: { marginBottom: 8 } }, h("p", { style: { margin: 0 } }, `El listado incluye una línea de AJUSTE por ${pesos(X.L.find(x => x.aj).v)} para que sume exactamente lo que tiene la cuenta. No es una consignación: es lo que los libros cargados no permiten casar (detalle abajo). Desaparece sola cuando se cargan completos los libros que no cuadran.`)),
       h("p", { className: "sub" }, "Cómo se pasa del detalle de consignaciones pendientes al saldo que muestran los libros. Las identificaciones de la segunda línea rebajaron la cuenta, pero en los libros cargados no aparece la consignación que identifican; no se le cobran a otra consignación."),
       h("table", { className: "t-datos" }, h("tbody", null,
         h("tr", null, h("td", null, `Detalle de consignaciones pendientes (${X.L.length})`), h("td", { className: "a-right num" }, pesos(cu.det))),
@@ -11501,7 +11614,7 @@ function ctMorosos(T, corte) {
 var ctFechaCx = x => x.fo && x.fo <= x.f ? x.fo : x.f;
 var ctTipoCx = x => /^SI\b/.test(x.doc) ? "si" : /^NC\b/.test(x.doc) ? "nc" : cxDatafono(x.nota) ? "dat" : "ok";
 function ctConsignaciones(pub, gest, seg) {
-  return (pub?.L ?? []).filter(x => ["pend", "gestion"].includes(cxEstado(gest[x.k], seg[x.k]))).map(x => ({ k: x.k, f: ctFechaCx(x), doc: x.doc, v: Math.round(x.v), nota: x.nota, tipo: ctTipoCx(x), est: cxEstado(gest[x.k], seg[x.k]) })).sort((a, b) => a.f - b.f);
+  return (pub?.L ?? []).filter(x => !x.aj && ["pend", "gestion"].includes(cxEstado(gest[x.k], seg[x.k]))).map(x => ({ k: x.k, f: ctFechaCx(x), doc: x.doc, v: Math.round(x.v), nota: x.nota, tipo: ctTipoCx(x), est: cxEstado(gest[x.k], seg[x.k]) })).sort((a, b) => a.f - b.f);
 }
 
 /* ---------- la cartelera (HTML A3 autónomo: vista previa, impresión y PDF) ---------- */
@@ -12526,7 +12639,7 @@ async function pdCalcular(ses, entidad, anio, mes, avance) {
   /* 2. consignaciones por identificar (1305) */
   avance?.("Calculando las consignaciones por identificar…");
   try {
-    let H = await cxLeer(ses, entidad?.entidad || "", avance), P = cxPendientes(H.pool), L = cxPistas(P.pend, P.pares, H);
+    let H = await cxLeer(ses, entidad?.entidad || "", avance), P = cxPendientes(H.pool), L = cxConAjuste(H, P, cxPistas(P.pend, P.pares, H));
     let gest = {}; try { for (const d of await ses.store.list("cxi_gest")) d.data?.k && (gest[d.data.k] = d.data); } catch { }
     R.cxi = L.map(x => ({ x, fc: x.fo && x.fo <= x.f ? x.fo : x.f })).filter(o => o.fc <= fin).sort((a, b) => a.fc - b.fc).map(({ x, fc }) => {
       let g = gest[x.k], est = !g ? "Por identificar" : g.registrada ? "Registrada (falta recargar el libro)" : g.estado === "resuelta" ? `Identificada: ${g.unidad}, falta abonar` : "Cartera la está gestionando";

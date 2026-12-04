@@ -44,6 +44,12 @@ En **Cartera → Cuentas de cobro** el editor carga los PDF de las cuentas de co
 
 El perfil **Cartera** (en **Datos → Usuarios y perfiles**) solo ve el módulo de Cartera: cartera de propietarios, cartera por edades y cuentas de cobro para descargar. No carga ni modifica nada.
 
+## Consignaciones por identificar: auxiliar de la 13059501
+
+En **Cartera → Consignaciones por identificar**, contabilidad carga el **libro auxiliar de la 13059501** sacado de World Office, en PDF o en Excel, con el botón **Cargar auxiliar de la 13059501**. Para esa cuenta y para su periodo, ese auxiliar manda sobre los libros auxiliares completos. La app lo valida antes de guardarlo: los débitos y créditos leídos deben dar el total del auxiliar, y el saldo inicial más los movimientos debe dar el saldo final. Cada vez que se cruzan o registran consignaciones en World Office, se vuelve a cargar el auxiliar y la lista se recalcula sola. Se guarda en `cxi_pub/aux13059501`.
+
+El listado siempre suma lo mismo que la cuenta (13059501 más la 28050501 a nombre de la copropiedad). Lo que los libros no permiten casar sale en una línea **AJUSTE** visible, con su explicación: identificaciones o castigos sin su consignación y libros que no cuadran solos. Esa línea no es una consignación, no sale en las carteleras ni en el informe interactivo para cartera, y desaparece cuando se cargan completos los libros que no cuadran.
+
 ## Carteleras para publicar
 
 En **Cartera → Carteleras para publicar** salen dos carteleras en hoja A3, llenas solas con la información de la plataforma:
