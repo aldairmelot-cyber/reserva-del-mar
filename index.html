@@ -11030,6 +11030,8 @@ async function cxLeer(ses, ent, avance) {
   /* el auxiliar de la 13059501 que contabilidad carga en esta pantalla manda sobre los libros para esa cuenta en su periodo:
      así la lista queda igual a World Office sin volver a cargar el libro completo del año */
   let aux = null; try { let d = await ses.store.get(CXI_AUX); aux = d?.j ? JSON.parse(d.j) : null; } catch { aux = null; }
+  /* si después se cargó en Verificación contable un libro completo que cubre ese periodo, manda el libro */
+  aux && metas.some(m => m.hasta >= aux.desde && String(m.cargadoEn || "") > String(aux.cargadoEn || "")) && (aux = null);
   if (aux && Array.isArray(aux.movs)) {
     let cta = String(aux.cta), fd = +aux.desde.replace(/-/g, ""), fh = +aux.hasta.replace(/-/g, "");
     /* el PDF corta la nota y el tercero: si el libro trae el mismo recibo, se conserva su texto completo (sirve para las pistas) */
@@ -11476,8 +11478,8 @@ function CxiPantalla({ ses, config, notificar, soloLectura }) {
       h("div", { style: { flex: "1 1 420px" } },
         h("b", null, "¿De dónde sale la cuenta 13059501? "),
         X.aux ? h("span", null, `Del auxiliar ${X.aux.archivo}${X.aux.impreso ? `, sacado de World Office el ${cbFecha(X.aux.impreso)}` : ""}: ${X.aux.n} movimientos del ${cbFecha(X.aux.desde)} al ${cbFecha(X.aux.corte)}, saldo ${pesos(X.aux.fin)}. Cargado el ${cbFecha(String(X.aux.cargadoEn).slice(0, 10))}${X.aux.por ? " por " + X.aux.por : ""}.`)
-          : h("span", null, `De los libros auxiliares completos (${(X.libros ?? []).join(", ")}).`),
-        h("div", { className: "tenue", style: { fontSize: 13, marginTop: 4 } }, "Cada vez que cruce o registre consignaciones en World Office, saque el libro auxiliar de la 13059501 (PDF o Excel) y cárguelo aquí: la lista se recalcula sola y queda igual a la cuenta."),
+          : h("span", null, `De los libros auxiliares cargados en Verificación contable (${(X.libros ?? []).join(", ")}). Movimientos hasta el ${cbFecha(X.hasta)}.`),
+        h("div", { className: "tenue", style: { fontSize: 13, marginTop: 4 } }, "La lista sale sola del libro auxiliar que se carga en Verificación contable: al cargar uno más reciente, se actualiza. Si solo quiere poner al día esta cuenta sin cargar el libro completo, puede cargar aquí el auxiliar de la 13059501 (PDF o Excel); el próximo libro completo que cargue vuelve a mandar."),
         X.aux && X.aux.impreso && (Date.now() - new Date(X.aux.impreso + "T12:00:00").getTime()) / 864e5 > 3 && h("div", { className: "aviso aviso-adv", style: { marginTop: 6 } }, h("p", { style: { margin: 0 } }, `El auxiliar es del ${cbFecha(X.aux.impreso)}: lo que se haya cruzado después todavía sale como pendiente. Cargue uno nuevo.`))),
       h("label", { className: "btn btn-primario", style: { cursor: oc ? "wait" : "pointer" } }, oc === "aux" ? "Leyendo el auxiliar…" : "Cargar auxiliar de la 13059501",
         h("input", { ref: auxRef, type: "file", accept: ".pdf,.xlsx,.xls,application/pdf", disabled: !!oc, style: { display: "none" }, onChange: e => cargarAux(e.target.files?.[0]) })),
