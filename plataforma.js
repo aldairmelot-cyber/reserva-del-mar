@@ -31,12 +31,13 @@
     "dianv", "dianv_aux", "dianv_cfg", "dianv_idx", "dianv_notas",
     "verif_idx", "verif_raw", "fondo_cfg", "rph", "rph_pdf", "docs", "docs_pdf", "docs_txt", "comunicados", "comunicados_pdf", "fv_idx", "fv_pdf", "cartera_mov", "archivos_cargados", "_archivos", "_archivos_partes", "_usuarios", "_roles", "firmas",
     "cxi_seg", "cxi_pub", "cxi_gest", "cxi_sop", "cr_inf",
+    "tur_siigo", "tur_plink", "tur_banco", "tur_dia", "tur_cfg",
   ];
 
   /* ------------------------------------------------------------------ perfiles */
   /* editor: el contador (correos en config.js → editores); los demás perfiles son de consulta
      y se asignan en la app (Datos → Usuarios y perfiles), guardados en _roles/<correo>. */
-  const PERFILES = { editor: "Contador · editor", consejo: "Consejo de Administración", revisor: "Revisoría Fiscal", admin: "Administración", cartera: "Cartera" };
+  const PERFILES = { editor: "Contador · editor", consejo: "Consejo de Administración", revisor: "Revisoría Fiscal", admin: "Administración", cartera: "Cartera", recepcion: "Recepción (turismo)" };
   let perfil = { rol: "editor", nombre: "", email: "" };
   function fijarPerfil(p) { perfil = p; window.EFPH_PERFIL = Object.freeze({ ...p, etiqueta: PERFILES[p.rol] || p.rol }); }
   const esEditor = () => perfil.rol === "editor";
@@ -44,7 +45,8 @@
      y su informe mensual de recaudo (cr_inf: observaciones, comentarios y casos especiales) */
   const puedeEscribir = (ruta) => esEditor() || String(ruta).startsWith("_usuarios/") || (!!perfil.firma && String(ruta).startsWith("firmas/"))
     || (perfil.rol === "cartera" && /^(cxi_gest|cxi_sop|cr_inf)\//.test(String(ruta)))
-    || (perfil.rol === "admin" && /^ig_inf\//.test(String(ruta)));
+    || (perfil.rol === "admin" && /^ig_inf\//.test(String(ruta)))
+    || (perfil.rol === "recepcion" && /^(tur_siigo|tur_plink|tur_banco|tur_dia)\//.test(String(ruta)));
   const sinPermiso = () => { const e = new Error("Su perfil es de solo consulta."); e.code = "not_granted"; return e; };
   const negado = (e) => !!e && (e.code === "permission-denied" || e.code === "not_granted");
   if (MODO === "local") {
@@ -257,7 +259,7 @@
           const s = await fs.doc("_roles/" + email).get();
           const d = s.exists ? s.data() : null;
           if (d && PERFILES[d.rol] && d.rol !== "editor") {
-            fijarPerfil({ rol: d.rol, nombre: d.nombre || usuario.displayName || email, email, firma: d.rol !== "consejo" && d.rol !== "cartera" && ["representante", "contador", "revisor"].includes(d.firma) ? d.firma : "" });
+            fijarPerfil({ rol: d.rol, nombre: d.nombre || usuario.displayName || email, email, firma: d.rol !== "consejo" && d.rol !== "cartera" && d.rol !== "recepcion" && ["representante", "contador", "revisor"].includes(d.firma) ? d.firma : "" });
             break;
           }
           await noAutorizado(usuario, auth); usuario = await esperarSesion(auth);
