@@ -3340,6 +3340,38 @@ function cmLeerBancoCsv(txt, nombre) {
   let fs = movs.map(x => x[0]).sort();
   return { tipo: "banco", archivo: nombre, cuenta, consulta: null, saldo: null, ini: null, exacto: !1, movs, desde: fs[0], hasta: fs[fs.length - 1] };
 }
+/* ---------- lectura: auditoría de recepción (software de manillas), una por turno ----------
+   Encabezado: Apto | Adulto | Niños | M. Desde | M. Hasta | Cantidad | Valor | Concepto | Medio de Pago | Franquicia | Soporte |
+   No. Tarjeta | Recepcionista | Prefijo + Factura | # Factura | Fecha | Vr.Base | Vr.Iva | Vr.Total */
+function cmFechaHora(c) {
+  if (c instanceof Date && !isNaN(c)) return new Date(c.getTime() - c.getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace("T", " ");
+  if (typeof c === "number" && c > 3e4) { let d = new Date(Math.round((c - 25569) * 864e5)); return d.toISOString().slice(0, 19).replace("T", " "); }
+  let t = String(c ?? "").trim(), m;
+  if (m = t.match(/^(\d{4})-(\d{2})-(\d{2})[ T]?(\d{1,2}:\d{2}(?::\d{2})?)?/)) return `${m[1]}-${m[2]}-${m[3]} ${m[4] ?? ""}`.trim();
+  if (m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s*(\d{1,2}:\d{2}(?::\d{2})?)?/)) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")} ${m[4] ?? ""}`.trim();
+  return "";
+}
+function cmLeerAuditoria(sh, nombre) {
+  for (const rows of Object.values(sh)) {
+    let hi = rows.slice(0, 20).findIndex(r => r && r.some(c => /^PREFIJO \+? ?FACTURA/.test(cmN(c))) && r.some(c => cmN(c) === "MEDIO DE PAGO"));
+    if (hi < 0) continue;
+    let hd = rows[hi].map(cmN), ix = re => hd.findIndex(h => re.test(h));
+    let c = { apto: ix(/^APTO/), medio: ix(/^MEDIO DE PAGO/), fr: ix(/^FRANQUICIA/), sop: ix(/^SOPORTE/), tarj: ix(/^NO\.? TARJETA/), rec: ix(/^RECEPCIONISTA/), fac: ix(/^PREFIJO/), fecha: ix(/^FECHA$/), tot: ix(/^VR\.? ?TOTAL/), val: ix(/^VALOR$/), conc: ix(/^M\.? DESDE/) };
+    let L = [];
+    for (let i = hi + 1; i < rows.length; i++) {
+      let r = rows[i]; if (!r) continue;
+      let fac = String(r[c.fac] ?? "").trim(); if (!/^[A-Z]{2,}\d+$/i.test(fac)) continue;
+      let fh = cmFechaHora(r[c.fecha]), v = cmR(cmNum(r[c.tot >= 0 ? c.tot : c.val]));
+      let t4 = String(r[c.tarj] ?? "").replace(/\D/g, ""), sop = String(r[c.sop] ?? "").trim();
+      L.push({ fac: fac.toUpperCase(), apto: String(r[c.apto] ?? "").trim(), medio: String(r[c.medio] ?? "").trim(), fr: String(r[c.fr] ?? "").trim(), sop: sop === "." ? "" : sop,
+        t4: t4 ? t4.padStart(4, "0").slice(-4) : "", rec: String(r[c.rec] ?? "").trim(), f: fh.slice(0, 10), h: fh.slice(11, 16), v, conc: String(r[c.conc] ?? "").replace(/&gt;|>.*$/g, "").replace(/\s+/g, " ").trim() });
+    }
+    if (!L.length) return null;
+    if (L.some(x => !x.f)) throw new Error(`"${nombre}": la auditoría tiene facturas sin fecha.`);
+    return { tipo: "auditoria", archivo: nombre, facturas: L };
+  }
+  return null;
+}
 async function cmLeerArchivo(f) {
   let n = f.name, buf = new Uint8Array(await f.arrayBuffer());
   if (/\.pdf$/i.test(n) || buf[0] === 37 && buf[1] === 80) {
@@ -3349,7 +3381,7 @@ async function cmLeerArchivo(f) {
     return cblLeerLibroPdf(F, n) ?? cmParseBanco(F, n);
   }
   if (/\.(csv|txt)$/i.test(n) || buf[0] !== 80) { let B = cmLeerBancoCsv(new TextDecoder("latin1").decode(buf), n); if (B) return B; }
-  let sh = await cmXlsx(buf), x = cmLeerPlink(sh, n) ?? cmLeerSiigo(sh, n) ?? cblLeerLibroXlsx(sh, n);
+  let sh = await cmXlsx(buf), x = cmLeerPlink(sh, n) ?? cmLeerSiigo(sh, n) ?? cmLeerAuditoria(sh, n) ?? cblLeerLibroXlsx(sh, n);
   if (x) return x;
   /* el CSV del banco abierto y guardado en Excel: cada linea queda en la columna A */
   for (const rows of Object.values(sh)) { let B = cmLeerBancoCsv((rows ?? []).map(r => (r ?? []).map(c => c ?? "").join(",")).join("\n"), n); if (B) return B; }
@@ -13398,9 +13430,9 @@ var turTok = s => cmN(s).split(" ").filter(t => t.length >= 4);
 var turPuede = () => !efConsulta() || efPerfil() === "recepcion";
 async function turLeerTodo(ses) {
   let ls = async c => { try { return await ses.store.list(c); } catch { return []; } };
-  let [s, p, b, d, c] = await Promise.all(["tur_siigo", "tur_plink", "tur_banco", "tur_dia"].map(ls).concat([ses.store.get("tur_cfg/main").catch(() => null)]));
+  let [s, p, b, d, a, c] = await Promise.all(["tur_siigo", "tur_plink", "tur_banco", "tur_dia", "tur_aud"].map(ls).concat([ses.store.get("tur_cfg/main").catch(() => null)]));
   let M = L => Object.fromEntries(L.filter(x => x?.data).map(x => [x.id, x.data]));
-  return { siigo: M(s), plink: M(p), banco: M(b), dia: M(d), cfg: c ?? { inicio: "2026-12-01" } };
+  return { siigo: M(s), plink: M(p), banco: M(b), dia: M(d), aud: M(a), cfg: c ?? { inicio: "2026-12-01" } };
 }
 /* guarda lo que trae un archivo, separado por fecha */
 async function turGuardarArchivo(ses, X, S) {
@@ -13429,8 +13461,48 @@ async function turGuardarArchivo(ses, X, S) {
       await ses.store.set("tur_banco/" + f, doc); S.banco[f] = doc;
     }
     msg.push(`Banco: ${X.movs.length} movimientos del ${cmFd(X.desde)} al ${cmFd(X.hasta)}${corte && corte <= X.hasta ? ` (el ${cmFd(corte)} está incompleto: se consultó ese mismo día)` : ""}`);
-  } else throw new Error(`"${X.archivo}": no es ninguno de los tres reportes (Siigo ventas por cliente, Plink o movimientos del banco).`);
+  } else if (X.tipo === "auditoria") {
+    let porF = {};
+    for (const x of X.facturas) (porF[x.f] ??= []).push(x);
+    for (const [f, L] of Object.entries(porF)) {
+      let M = new Map((S.aud[f]?.facs ?? []).map(x => [x.fac, x])); L.forEach(x => M.set(x.fac, x));
+      let doc = { fecha: f, facs: [...M.values()].sort((a, b) => a.fac.localeCompare(b.fac)), archivos: [...new Set([...(S.aud[f]?.archivos ?? []), X.archivo])].slice(-12), por: q.nombre || q.email, cargado: ahora };
+      await ses.store.set("tur_aud/" + f, doc); S.aud[f] = doc;
+    }
+    msg.push(`Auditoría ${X.archivo}: ${X.facturas.length} facturas (${Object.keys(porF).map(turFl).join(", ")})`);
+  } else throw new Error(`"${X.archivo}": no es ninguno de los reportes (Siigo ventas por cliente, auditoría de recepción, Plink o movimientos del banco).`);
   return msg;
+}
+/* cruce por factura (auditorías) en una ventana de tres días, para casar ventas pasadas por el datáfono antes de medianoche
+   y facturadas después (o al revés). Orden: tarjeta+valor el mismo día → transferencia por valor el mismo día →
+   tarjeta+valor ±1 día → transferencia ±1 día → dos o tres pagos del mismo día que suman la factura (pagos partidos o mixtos). */
+function turCruceAud(D, S) {
+  let dias = [turSum(D, -1), D, turSum(D, 1)];
+  let F = dias.flatMap(d => (S.aud[d]?.facs ?? []).map(x => ({ ...x, k: "f|" + x.fac, dat: /DAT[AÁ]FONO|TARJETA/i.test(x.medio), pagos: [] })));
+  let P = dias.flatMap(d => [
+    ...(S.plink[d]?.tx ?? []).filter(t => t.v > 0).map(t => ({ k: `d|${t.aut}|${t.tarj}|${t.v}`, d, dat: !0, t4: String(t.tarj ?? "").slice(-4), medio: "Datáfono " + t.fr, det: `tarjeta ··${String(t.tarj ?? "").slice(-4)} · aut. ${t.aut}`, v: t.v })),
+    ...(S.banco[d]?.movs ?? []).map((m, i) => ({ ...m, i, t: cmTipoMov(m.d, m.v) })).filter(m => m.t === "dir" && m.v > 0).map(m => ({ k: `b|${m.d}|${m.v}|${m.i}`, d, dat: !1, medio: cmCanal(m.d), det: cmPagador([0, m.d, "", m.ref]), v: m.v }))]);
+  let libre = P.map(() => !0), dif = (a, b) => Math.abs((new Date(a) - new Date(b)) / 864e5);
+  let casar = (f, idx) => { idx.forEach(j => { libre[j] = !1; f.pagos.push(P[j]); }); };
+  let paso = (cond) => { for (const f of F) { if (f.pagos.length) continue; let j = P.findIndex((p, i) => libre[i] && Math.abs(p.v - f.v) < 1 && cond(f, p)); j >= 0 && casar(f, [j]); } };
+  paso((f, p) => f.dat && p.dat && f.t4 && p.t4 === f.t4 && p.d === f.f);
+  paso((f, p) => !f.dat && !p.dat && p.d === f.f);
+  paso((f, p) => f.dat && p.dat && f.t4 && p.t4 === f.t4 && dif(p.d, f.f) <= 1);
+  paso((f, p) => !f.dat && !p.dat && dif(p.d, f.f) <= 1);
+  paso((f, p) => f.dat && p.dat && !f.t4 && p.d === f.f);
+  for (const f of F) {
+    if (f.pagos.length) continue;
+    let C = P.map((p, i) => i).filter(i => libre[i] && P[i].d === f.f && P[i].v < f.v), sol = null;
+    let fija = f.t4 ? C.find(i => P[i].dat && P[i].t4 === f.t4) : null;
+    for (let a = 0; a < C.length && !sol; a++) for (let b = a + 1; b < C.length && !sol; b++) {
+      let s2 = P[C[a]].v + P[C[b]].v;
+      if (Math.abs(s2 - f.v) < 1) { sol = [C[a], C[b]]; break; }
+      for (let c = b + 1; c < C.length; c++) if (Math.abs(s2 + P[C[c]].v - f.v) < 1 && (fija == null || [C[a], C[b], C[c]].includes(fija))) { sol = [C[a], C[b], C[c]]; break; }
+    }
+    sol && casar(f, sol);
+  }
+  let FD = F.filter(f => f.f === D), PD = P.filter((p, i) => p.d === D && libre[i]);
+  return { F: FD, sinPago: FD.filter(f => !f.pagos.length), sinFact: PD };
 }
 /* cruce de un día */
 function turCalcular(D, S) {
@@ -13447,22 +13519,26 @@ function turCalcular(D, S) {
   /* 3) dos pagos que suman la factura */
   for (const c of C) { if (c.pagos.length) continue; let par = null; for (let i = 0; i < P.length && !par; i++) if (libre[i]) for (let j = i + 1; j < P.length; j++) if (libre[j] && Math.abs(P[i].v + P[j].v - c.v) < 1) { par = [i, j]; break; } par && casar(c, par); }
   let sinPago = C.filter(c => !c.pagos.length), sinFact = P.filter((p, i) => libre[i]);
-  let fact = s?.total ?? 0, dat = ptx.reduce((x, t) => x + t.v, 0), dir = movs.filter(m => m.t === "dir").reduce((x, m) => x + m.v, 0);
+  let A = S.aud?.[D] ? turCruceAud(D, S) : null;
+  if (A) { sinPago = A.sinPago; sinFact = A.sinFact; }
+  let totAud = A ? cmR(A.F.reduce((x, f) => x + f.v, 0)) : null;
+  let fact = s?.total ?? totAud ?? 0, dat = ptx.reduce((x, t) => x + t.v, 0), dir = movs.filter(m => m.t === "dir").reduce((x, m) => x + m.v, 0);
   /* abonos del datáfono que llegaron ese día vs. el neto de Plink con esa fecha de abono */
   let canje = Object.values(S.plink).flatMap(d => d.tx ?? []).filter(t => t.fc === D), fr = {};
   canje.forEach(t => { (fr[t.fr] ??= { plink: 0, n: 0, banco: 0, bruto: 0 }); fr[t.fr].plink += t.neto; fr[t.fr].bruto += t.v; fr[t.fr].n++; });
   movs.filter(m => m.t === "dat").forEach(m => { let f = cmFr(m.d.replace(/ABONO NETO|EST\.? AFILIADOS/gi, "")); (fr[f] ??= { plink: 0, n: 0, banco: 0, bruto: 0 }); fr[f].banco += m.v; });
   let abonos = Object.entries(fr).map(([f, x]) => ({ fr: f, ...x, dif: cmR(x.banco - x.plink) }));
   let otros = movs.filter(m => m.v > 0 && m.t !== "dir" && m.t !== "dat");
-  return { D, s, b, tieneP, C, P, sinPago, sinFact, fact, dat, dir, pag: dat + dir, dif: cmR(fact - dat - dir), abonos, otros, ntx: ptx.length };
+  return { D, s, b, tieneP, C, P, A, totAud, sinPago, sinFact, fact, dat, dir, pag: dat + dir, dif: cmR(fact - dat - dir), abonos, otros, ntx: ptx.length };
 }
-var turNovs = R => [...R.sinPago.map(c => ({ k: c.k, tipo: "Facturado sin pago", quien: c.nom + (c.n > 1 ? ` (${c.n} facturas)` : ""), v: c.v })),
+var turNovs = R => [...(R.s && R.totAud != null && Math.abs(R.s.total - R.totAud) >= 1 ? [{ k: `s|${R.D}|${R.s.total}|${R.totAud}`, tipo: "Auditorías vs Siigo", quien: `Las auditorías suman ${turP(R.totAud)} y Siigo ${turP(R.s.total)}: falta la auditoría de algún turno o hay facturas por fuera`, v: cmR(R.s.total - R.totAud) }] : []),
+  ...R.sinPago.map(c => ({ k: c.k, tipo: "Facturado sin pago", quien: c.fac ? `${c.fac} · ${c.apto} · ${c.medio}${c.t4 ? " ··" + c.t4 : ""}${c.sop ? " · soporte " + c.sop : ""} · ${c.rec} ${c.h}` : c.nom + (c.n > 1 ? ` (${c.n} facturas)` : ""), v: c.v })),
   ...R.sinFact.map(p => ({ k: p.k, tipo: "Pago sin factura", quien: `${p.medio}: ${p.det}`, v: p.v })),
   ...R.abonos.filter(a => Math.abs(a.dif) >= 1 && a.banco > 0 && a.plink > 0).map(a => ({ k: `a|${R.D}|${a.fr}`, tipo: "Abono del datáfono diferente", quien: `${a.fr}: Plink ${turP(a.plink)} · banco ${turP(a.banco)}`, v: a.dif }))];
 function turEstado(D, S) {
   let d = S.dia[D];
   if (d?.cierre) return { e: "cerrado", t: "Verificado", c: "est-ok" };
-  if (!S.siigo[D] && !S.banco[D] && !S.plink[D]) return { e: "sin", t: "Sin verificar", c: "est-sin" };
+  if (!S.siigo[D] && !S.banco[D] && !S.plink[D] && !S.aud?.[D]) return { e: "sin", t: "Sin verificar", c: "est-sin" };
   let R = turCalcular(D, S), N = turNovs(R), ab = N.filter(n => !d?.notas?.[n.k]?.res).length;
   return { e: "abierto", t: ab ? `${ab} por resolver` : "Listo para cerrar", c: ab ? "est-atencion" : "est-info", R };
 }
@@ -13480,13 +13556,13 @@ function TurPantalla({ ses, notificar }) {
   let pend = turPend(S);
   let subir = async files => {
     if (!files?.length) return; setOc("subir");
-    let X = { ...S, siigo: { ...S.siigo }, plink: { ...S.plink }, banco: { ...S.banco } }, ok = [], err = [];
+    let X = { ...S, siigo: { ...S.siigo }, plink: { ...S.plink }, banco: { ...S.banco }, aud: { ...S.aud } }, ok = [], err = [];
     for (const f of files) { try { for (const x of [].concat(await cmLeerArchivo(f))) ok.push(...await turGuardarArchivo(ses, x, X)); } catch (e) { err.push(e?.message ?? String(e)); } }
     setS(X); ok.length && notificar("ok", ok.join(" · ")); err.length && notificar("error", err.join(" · "));
     ref.current && (ref.current.value = ""); setOc("");
   };
   let R = turCalcular(D, S), N = turNovs(R), dia = S.dia[D] ?? {}, cerrado = !!dia.cierre;
-  let falta = [!R.s && "el reporte de Siigo", !R.tieneP && R.dat === 0 && "el reporte de Plink", !R.b && "los movimientos del banco"].filter(Boolean);
+  let falta = [!R.A && "las auditorías de recepción", !R.s && "el reporte de Siigo", !R.tieneP && R.dat === 0 && "el reporte de Plink", !R.b && "los movimientos del banco"].filter(Boolean);
   let abiertas = N.filter(n => !notas[n.k]?.res);
   let guardarDia = async (extra) => {
     let q = cxQuien(), doc = { ...(S.dia[D] ?? {}), fecha: D, notas, ...extra };
@@ -13512,16 +13588,16 @@ function TurPantalla({ ses, notificar }) {
     h("section", { className: "panel" },
       h("div", { style: { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between" } },
         h("div", null, h("h3", { style: { margin: 0, textTransform: "capitalize" } }, turFl(D) + " de " + D.slice(0, 4)), h("div", { style: { marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" } },
-          chipF(!!R.s, "Siigo", R.s?.archivo), chipF(R.tieneP ? !0 : !1, `Plink${R.tieneP ? ` (${R.ntx})` : ""}`), chipF(R.b ? (R.b.parcial ? "p" : !0) : !1, R.b?.parcial ? "Banco incompleto" : "Banco", R.b?.archivo),
+          chipF(!!R.A, `Auditorías${R.A ? ` (${R.A.F.length} facturas)` : ""}`, (S.aud[D]?.archivos ?? []).join(", ")), chipF(!!R.s, "Siigo", R.s?.archivo), chipF(R.tieneP ? !0 : !1, `Plink${R.tieneP ? ` (${R.ntx})` : ""}`), chipF(R.b ? (R.b.parcial ? "p" : !0) : !1, R.b?.parcial ? "Banco incompleto" : "Banco", R.b?.archivo),
           cerrado ? h("span", { className: "est est-ok" }, `Verificado por ${dia.cierre.nombre} · ${cmFh(dia.cierre.fecha)}`) : null)),
         h("label", { className: "campo" }, h("span", null, "Día"), h("input", { type: "date", value: D, max: hoy, onChange: e => e.target.value && setD(e.target.value) })),
         puede && h("div", null, h("input", { ref, type: "file", multiple: !0, style: { display: "none" }, onChange: e => subir([...e.target.files]) }),
           h("button", { type: "button", className: "btn btn-primario", disabled: !!oc, onClick: () => ref.current?.click() }, oc === "subir" ? "Leyendo…" : "Subir reportes"))),
-      h("p", { className: "tenue", style: { margin: "8px 0 0", fontSize: 12.5 } }, "Suba los tres reportes (pueden ir juntos): Siigo «Ventas por cliente» de este día, Plink «Reporte Conciliar» y el movimiento del banco de la cuenta de manillas (PDF). Plink y el banco pueden traer varios días: la app los separa por fecha."),
+      h("p", { className: "tenue", style: { margin: "8px 0 0", fontSize: 12.5 } }, "Suba los reportes (pueden ir juntos): las auditorías de todos los turnos, Siigo «Ventas por cliente» de este día, Plink «Reporte Conciliar» y el movimiento del banco de la cuenta de manillas (CSV o PDF). Auditorías, Plink y banco pueden traer varios días: la app los separa por fecha y quita las repetidas."),
       falta.length > 0 && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "Falta: " + falta.join(", ") + "."),
       R.b?.parcial && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "El movimiento del banco de este día se descargó el mismo día: puede faltar algo. Vuelva a subirlo mañana.")),
     h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", margin: "12px 0" } },
-      tarjeta("Facturado en Siigo", turP(R.fact), `${R.C.length} clientes`),
+      tarjeta("Facturado en Siigo", turP(R.fact), R.A ? `${R.A.F.length} facturas en las auditorías (${turP(R.totAud)})` : `${R.C.length} clientes`),
       tarjeta("Pagado con datáfono", turP(R.dat), `${R.ntx} pagos con tarjeta (valor de la venta)`),
       tarjeta("QR, Nequi y transferencias", turP(R.dir), `${R.P.length - R.ntx} pagos en el banco`),
       tarjeta("Diferencia", turP(R.dif), Math.abs(R.dif) < 1 ? "Cuadra" : R.dif > 0 ? "Se facturó más de lo que se pagó" : "Entró más plata de la facturada", Math.abs(R.dif) < 1 ? "#15803d" : "#b91c1c")),
@@ -13547,7 +13623,16 @@ function TurPantalla({ ses, notificar }) {
         h("thead", null, h("tr", null, ["Franquicia", "Pagos", "Ventas (bruto)", "Debía llegar (Plink neto)", "Llegó al banco", "Diferencia"].map((t, i) => h("th", { key: i, className: i ? "a-right" : null }, t)))),
         h("tbody", null, R.abonos.map(a => h("tr", { key: a.fr }, h("td", null, a.fr), h("td", num, a.n), h("td", num, turP(a.bruto)), h("td", num, turP(a.plink)), h("td", num, turP(a.banco)),
           h("td", { ...num, style: { ...num.style, color: Math.abs(a.dif) < 1 ? "#15803d" : "#b91c1c", fontWeight: 700 } }, Math.abs(a.dif) < 1 ? "✓" : turP(a.dif)))))))),
-    R.C.length > 0 && h("details", { className: "panel" },
+    R.A && h("details", { className: "panel" },
+      h("summary", { style: { cursor: "pointer", fontWeight: 700 } }, `Cruce factura por factura (${R.A.F.length - R.A.sinPago.length} de ${R.A.F.length} con su pago)`),
+      h("p", { className: "tenue", style: { fontSize: 12.5 } }, "Datáfono: por los 4 últimos dígitos de la tarjeta y el valor (el mismo día o el anterior, por las ventas de medianoche). Transferencias: por valor en el banco; si no aparece, por dos o tres pagos que sumen la factura."),
+      h("div", { className: "tabla-scroll" }, h("table", { className: "t-datos" },
+        h("thead", null, h("tr", null, ["Factura", "Hora", "Apto", "Recepción", "Medio (auditoría)", "Valor", "Pagó con", "Detalle del pago"].map((t, i) => h("th", { key: i, className: i === 5 ? "a-right" : null }, t)))),
+        h("tbody", null, R.A.F.map(f => h("tr", { key: f.fac }, h("td", null, f.fac), h("td", null, f.h), h("td", null, f.apto), h("td", null, f.rec),
+          h("td", null, f.medio.replace(/Datafono - /i, "") + (f.t4 ? ` ··${f.t4}` : "")), h("td", num, turP(f.v)),
+          h("td", null, f.pagos.length ? f.pagos.map(p => p.medio + (p.d !== f.f ? ` (${p.d.slice(8)}/${p.d.slice(5, 7)})` : "")).join(" + ") : h("span", { className: "est est-alerta" }, "Sin pago")),
+          h("td", { className: "tenue" }, f.pagos.map(p => `${p.det} ${turP(p.v)}`).join(" · ")))))))),
+    !R.A && R.C.length > 0 && h("details", { className: "panel" },
       h("summary", { style: { cursor: "pointer", fontWeight: 700 } }, `Cruce cliente por cliente (${R.C.length - R.sinPago.length} de ${R.C.length} con su pago)`),
       h("p", { className: "tenue", style: { fontSize: 12.5 } }, "Cada factura se empareja con un pago del mismo valor; si la transferencia trae el nombre del cliente, se usa primero."),
       h("div", { className: "tabla-scroll" }, h("table", { className: "t-datos" },

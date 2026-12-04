@@ -31,7 +31,7 @@
     "dianv", "dianv_aux", "dianv_cfg", "dianv_idx", "dianv_notas",
     "verif_idx", "verif_raw", "fondo_cfg", "rph", "rph_pdf", "docs", "docs_pdf", "docs_txt", "comunicados", "comunicados_pdf", "fv_idx", "fv_pdf", "cartera_mov", "archivos_cargados", "_archivos", "_archivos_partes", "_usuarios", "_roles", "firmas",
     "cxi_seg", "cxi_pub", "cxi_gest", "cxi_sop", "cr_inf",
-    "tur_siigo", "tur_plink", "tur_banco", "tur_dia", "tur_cfg",
+    "tur_siigo", "tur_plink", "tur_banco", "tur_dia", "tur_aud", "tur_cfg",
   ];
 
   /* ------------------------------------------------------------------ perfiles */
@@ -46,7 +46,7 @@
   const puedeEscribir = (ruta) => esEditor() || String(ruta).startsWith("_usuarios/") || (!!perfil.firma && String(ruta).startsWith("firmas/"))
     || (perfil.rol === "cartera" && /^(cxi_gest|cxi_sop|cr_inf)\//.test(String(ruta)))
     || (perfil.rol === "admin" && /^ig_inf\//.test(String(ruta)))
-    || (perfil.rol === "recepcion" && /^(tur_siigo|tur_plink|tur_banco|tur_dia)\//.test(String(ruta)));
+    || (perfil.rol === "recepcion" && /^(tur_siigo|tur_plink|tur_banco|tur_dia|tur_aud)\//.test(String(ruta)));
   const sinPermiso = () => { const e = new Error("Su perfil es de solo consulta."); e.code = "not_granted"; return e; };
   const negado = (e) => !!e && (e.code === "permission-denied" || e.code === "not_granted");
   if (MODO === "local") {
