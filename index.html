@@ -13643,6 +13643,7 @@ function TurPantalla({ ses, notificar }) {
   let h = turH, puede = turPuede(), esEditor = !efConsulta();
   let [S, setS] = Ve.useState(null), [D, setD] = Ve.useState(null), [modo, setModo] = Ve.useState("dia"), [oc, setOc] = Ve.useState(""), [ver, setVer] = Ve.useState(0);
   let [notas, setNotas] = Ve.useState({}), [mes, setMes] = Ve.useState(turHoy().slice(0, 7)), ref = Ve.useRef(null);
+  let [ex, setEx] = Ve.useState({ fac: "", tipo: TUR_TIPOS_EXTRA[0], apto: "", v: "", medio: "Datafono - Tarjeta Débito", t4: "", sop: "" });
   let leer = async () => { let X = await turLeerTodo(ses); setS(X); return X; };
   Ve.useEffect(() => { leer().then(X => { let p = turPend(X); setD(p[0] ?? turSum(turHoy(), -1)); }).catch(e => notificar("error", "No se pudo leer la información: " + (e?.message ?? e))); }, [ses]);
   Ve.useEffect(() => { D && S && setNotas(JSON.parse(JSON.stringify(S.dia[D]?.notas ?? {}))); }, [D, S && S.dia[D]]);
@@ -13675,7 +13676,6 @@ function TurPantalla({ ses, notificar }) {
     setOc("");
   };
   let reabrir = async () => { setOc("cerrar"); try { await guardarDia({ cierre: null }); notificar("ok", "El día quedó abierto otra vez."); } catch (e) { notificar("error", "No se pudo: " + (e?.message ?? e)); } setOc(""); };
-  let [ex, setEx] = Ve.useState({ fac: "", tipo: TUR_TIPOS_EXTRA[0], apto: "", v: "", medio: "Datafono - Tarjeta Débito", t4: "", sop: "" });
   let guardarExtra = async L => { setOc("extra"); try { await guardarDia({ extra: L }); notificar("ok", "Facturas fuera del software actualizadas."); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } setOc(""); };
   let agregarExtra = async () => {
     let fac = ex.fac.trim().toUpperCase().replace(/\s+/g, ""), anul = ex.tipo === "Factura anulada", v = anul ? 0 : Math.round(+String(ex.v).replace(/[^\d]/g, ""));
