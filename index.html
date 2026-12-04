@@ -13515,7 +13515,7 @@ function TurPantalla({ ses, notificar }) {
           chipF(!!R.s, "Siigo", R.s?.archivo), chipF(R.tieneP ? !0 : !1, `Plink${R.tieneP ? ` (${R.ntx})` : ""}`), chipF(R.b ? (R.b.parcial ? "p" : !0) : !1, R.b?.parcial ? "Banco incompleto" : "Banco", R.b?.archivo),
           cerrado ? h("span", { className: "est est-ok" }, `Verificado por ${dia.cierre.nombre} · ${cmFh(dia.cierre.fecha)}`) : null)),
         h("label", { className: "campo" }, h("span", null, "Día"), h("input", { type: "date", value: D, max: hoy, onChange: e => e.target.value && setD(e.target.value) })),
-        puede && h("div", null, h("input", { ref, type: "file", multiple: !0, accept: ".xlsx,.xls,.pdf", style: { display: "none" }, onChange: e => subir([...e.target.files]) }),
+        puede && h("div", null, h("input", { ref, type: "file", multiple: !0, style: { display: "none" }, onChange: e => subir([...e.target.files]) }),
           h("button", { type: "button", className: "btn btn-primario", disabled: !!oc, onClick: () => ref.current?.click() }, oc === "subir" ? "Leyendo…" : "Subir reportes"))),
       h("p", { className: "tenue", style: { margin: "8px 0 0", fontSize: 12.5 } }, "Suba los tres reportes (pueden ir juntos): Siigo «Ventas por cliente» de este día, Plink «Reporte Conciliar» y el movimiento del banco de la cuenta de manillas (PDF). Plink y el banco pueden traer varios días: la app los separa por fecha."),
       falta.length > 0 && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "Falta: " + falta.join(", ") + "."),
