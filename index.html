@@ -8395,7 +8395,7 @@ var RP_PLANTILLAS = [
       resumen: "Respuesta de Contabilidad armada con los registros de World Office: estado de cuenta mes a mes desde enero de 2022, imputación de cada pago (art. 42.3 del RPH), intereses de mora con tasa y base, multas, obligaciones pendientes y explicación de los documentos citados (cuentas de cobro 28973 y 29578, recibos de caja 28772 y 28953, estado de cuenta del 18-sep-2026) con conciliación movimiento por movimiento." },
     op: {
     dirigida: "propietario", trato: "Señores", nombre: "Miguel Fernando Torres Rodríguez y Vanessa Eugenia Cote Villarejo", correo: "vanessacote80@gmail.com",
-    desde: "2022-01", firmaPor: "dairo",
+    desde: "2022-01", hasta: "2026-10-31", firmaPor: "dairo",
     porSolicitud: !0, secciones: ["mes", "imp", "int", "san", "pend", "doc"],
     referencia: "Respuesta a las solicitudes 16 a 23, 26 a 28, 41, 48 y 49 de su escrito del 2 de octubre de 2026 (estado de cuenta, intereses, multas e imputación de pagos del apartamento 518 de la Torre 3).",
     intro: "Damos respuesta a las solicitudes de su escrito del 2 de octubre de 2026 que corresponden a Contabilidad. Cada solicitud se responde con la información de los registros contables de la copropiedad. Las demás solicitudes las responde la Administración.",
@@ -8744,7 +8744,7 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
         rpH("button", { type: "button", className: "btn", disabled: !listo || !!oc, onClick: () => bajar("pdf") }, oc === "pdf" ? "Generando…" : "Descargar PDF"),
         rpH("button", { type: "button", className: "btn", disabled: !listo || !!oc, onClick: excel }, oc === "xlsx" ? "Generando…" : "Auxiliar de la unidad (Excel)"),
         !soloLectura && rpH("button", { type: "button", className: "btn btn-primario", disabled: !listo || !!oc, onClick: registrar }, oc === "reg" ? "Registrando…" : `Registrar en Comunicaciones (${CM_PREFIJO}-${anio}-${String(consecutivo).padStart(3, "0")})`))),
-    !op.unidad ? rpH("p", { className: "tenue", style: { marginTop: 12 } }, "Elija una unidad para armar la respuesta.") : !D ? rpH("p", { className: "tenue", style: { marginTop: 12 } }, "Armando la respuesta…") : listo && rpH("div", { className: "cm-carta", style: { marginTop: 12 }, dangerouslySetInnerHTML: { __html: cmCartaHtml(cf, config) } }));
+    !op.unidad ? rpH("p", { className: "tenue", style: { marginTop: 12 } }, "Elija una unidad para armar la respuesta.") : !D ? rpH("p", { className: "tenue", style: { marginTop: 12 } }, "Armando la respuesta con la contabilidad… puede tardar hasta un minuto.") : listo && rpH("div", { className: "cm-carta", style: { marginTop: 12 }, dangerouslySetInnerHTML: { __html: cmCartaHtml(cf, config) } }));
 }
 async function cmGuardarPdf(ses, id, file) {
   let u = new Uint8Array(await file.arrayBuffer()), s = "";
@@ -8907,7 +8907,7 @@ function CmInforme({ c: c0, ses, notificar, entidad, onCerrar, soloLectura, onGu
     dep && cmH(CmDepPanel, { dep, setDep, res, soloLectura, cambio, onRecargar: () => setRec(r => r + 1), onGuardar: onGuardarImp && (async () => { try { await onGuardarImp(dep, "dep"); setCambio(!1); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } }) }),
     c0.rpVivo && cmH("section", { className: "panel", style: { margin: "12px 0" } },
       cmH("p", null, cmH("b", null, "Respuesta armada con la contabilidad. "), "Las cifras salen de los pagos de propietarios, la cartera y los libros auxiliares cargados. Para completar las fechas de firmeza de las multas, las aclaraciones de cada documento y adjuntar los recibos de caja, abra ", cmH("b", null, "Cartera → Respuestas a propietarios"), ", elija la unidad y pulse ", cmH("b", null, "Cargar"), "; al registrarla desde allí queda con este mismo número."),
-      !res ? cmH("p", { className: "tenue" }, "Armando la respuesta…") : res.error ? cmH("p", { className: "est est-alerta" }, res.error) : null,
+      !res ? cmH("p", { className: "tenue" }, "Armando la respuesta con la contabilidad desde 2022… puede tardar hasta un minuto.") : res.error ? cmH("p", { className: "est est-alerta" }, res.error) : null,
       res?.avisos?.length > 0 && cmH("ul", { style: { margin: "6px 0 0", paddingLeft: 18 } }, res.avisos.map((a, i) => cmH("li", { key: i, className: "tenue" }, a))),
       cmH("button", { type: "button", className: "btn btn-sm", style: { marginTop: 8 }, onClick: () => setRec(r => r + 1) }, "Volver a armar")),
     c.cartas && cmCartasPanel({ c, ses, notificar, entidad }),
