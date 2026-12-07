@@ -8396,9 +8396,10 @@ var RP_PLANTILLAS = [
     op: {
     dirigida: "propietario", trato: "Señores", nombre: "Miguel Fernando Torres Rodríguez y Vanessa Eugenia Cote Villarejo", correo: "vanessacote80@gmail.com",
     desde: "2022-01", firmaPor: "dairo",
-    referencia: "Respuesta de Contabilidad a las solicitudes 16 a 23, 26 a 28, 41, 48 y 49 del requerimiento y derecho de petición del 2 de octubre de 2026: estado de cuenta, intereses de mora, multas e imputación de pagos del apartamento 518 de la Torre 3 (identificación interna 3518).",
-    intro: "En atención a su escrito del 2 de octubre de 2026, el área de Contabilidad responde las solicitudes sobre el estado de cuenta, los intereses de mora, las multas cargadas a la cuenta y la imputación de los pagos del apartamento 518 de la Torre 3 (solicitudes 16 a 23, 26 a 28, 41, 48 y 49). Las demás solicitudes las responde la Administración en su comunicación.\n\nLa información se tomó de los registros contables de la copropiedad. Cada numeral indica las solicitudes que responde; al final se incluye el cuadro de correspondencia.",
-    solic: { mes: "16, 17 y 41", imp: "18, 21, 23 y 48", int: "19", san: "20", pend: "22", doc: "26, 27, 28, 48 y 49" },
+    porSolicitud: !0, secciones: ["mes", "imp", "int", "san", "pend", "doc"],
+    referencia: "Respuesta a las solicitudes 16 a 23, 26 a 28, 41, 48 y 49 de su escrito del 2 de octubre de 2026 (estado de cuenta, intereses, multas e imputación de pagos del apartamento 518 de la Torre 3).",
+    intro: "Damos respuesta a las solicitudes de su escrito del 2 de octubre de 2026 que corresponden a Contabilidad. Cada solicitud se responde con la información de los registros contables de la copropiedad. Las demás solicitudes las responde la Administración.",
+    solic: { mes: "16, 17 y 41", imp: "18, 21 y 23", int: "19", san: "20", pend: "22", docRC: "26, 27 y 48", docCC: "28 y 49" },
     docs: "Cuenta de cobro 28973 del 5 de agosto de 2026\nRecibo de caja 28772 del 31 de agosto de 2026\nCuenta de cobro 29578 del 5 de septiembre de 2026\n18/09/2026 estado de cuenta impreso\nRecibo de caja 28953 del 23 de septiembre de 2026",
     resol: { "FV 28973": "Resolución 250-518 de 2026, confirmada por la Resolución 250-518-01 del 18 de julio de 2026" },
     anexos: "auxiliar contable de la unidad (cuentas 1305 y 2805) en Excel" } }
@@ -8420,6 +8421,8 @@ function rpHtml(D, op, firma) {
   let perIni = D.pedido && D.pedido < D.desde ? cmIso(D.pedido, 1) : cmDiaSig(D.abre), per = `del ${cbFechaLarga(perIni)} al ${cbFechaLarga(D.hasta)}`, IC = rpIntCorte(D), relq = !1;
   /* solicitudes que responde cada numeral (título y cuadro de correspondencia) */
   let corr = [], tit = (k, t) => { let s = String(op.solic?.[k] || "").trim(); if (!s) return t; corr.push({ s, n, t }); return `${t} (${/,|\by\b|\ba\b/.test(s) ? "solicitudes" : "solicitud"} ${s})`; };
+  /* título de cada parte: «4. Estado de cuenta (solicitudes …)» o, en la carta por solicitud, «Solicitudes 16, 17 y 41. Estado de cuenta» */
+  let H2 = (k, t) => { let s = String(op.solic?.[k] || "").trim(); return op.porSolicitud ? `<h2>${cmEsc(s ? `${/,|\by\b|\ba\b/.test(s) ? "Solicitudes" : "Solicitud"} ${s}. ${t}` : t)}</h2>` : `<h2>${n}. ${cmEsc(tit(k, t))}</h2>`; };
   /* destinatario */
   if (op.dirigida === "administracion") h.push(`<p>Señores<br><strong>Administración</strong><br><strong>Agrupación Reserva del Mar P.H.</strong><br>Ciudad</p>`);
   else if (op.dirigida === "otro") h.push(`<p>${cmEsc(op.trato || "Señores")}<br><strong>${cmEsc((op.otroNombre || "").toUpperCase())}</strong>${op.otroCargo ? "<br>" + cmEsc(op.otroCargo) : ""}<br>Ciudad</p>`);
@@ -8436,10 +8439,10 @@ function rpHtml(D, op, firma) {
   D.terceros?.length > 1 && fx.push(`En el período la cuenta de la unidad figura a nombre de ${D.terceros.map(t => `${t.ter} (${cbFecha(t.desde)} a ${cbFecha(t.hasta)})`).join(" y de ")}.`);
   (op.notaPeriodo || "").split(/\n{2,}/).map(t => t.trim()).filter(Boolean).forEach(t => fx.push(cmEsc(t)));
   fx.length && h.push(`<p><strong>Información utilizada.</strong> ${fx.join(" ")}</p>`);
-  if (sec.has("proc")) { let t = rpProc(); if (t) { h.push(t); n = 3; } }
+  if (sec.has("proc") && !op.porSolicitud) { let t = rpProc(); if (t) { h.push(t); n = 3; } }
   if (sec.has("mes")) {
     n++; let T = D.mensual, s = k => T.reduce((a, x) => a + (x[k] || 0), 0), hayO = T.some(x => Math.abs(x.otr || 0) > .5);
-    h.push(`<h2>${n}. ${cmEsc(tit("mes", "Estado de cuenta mes a mes"))}</h2>`);
+    h.push(H2("mes", "Estado de cuenta mes a mes"));
     /* resumen por año */
     let A = new Map(); for (const x of T) { let y = x.M.slice(0, 4); A.has(y) || A.set(y, { y, ini: x.ini, c: 0, o: 0, m: 0, i: 0, p: 0, d: 0, a: 0, fin: 0 }); let r = A.get(y); r.c += x.ord + x.ext; r.o += x.otr || 0; r.m += x.san; r.i += x.int; r.p += x.pagos; r.d += x.desc; r.a += x.aj; r.fin = x.fin; }
     let Y = [...A.values()];
@@ -8475,7 +8478,7 @@ function rpHtml(D, op, firma) {
     n++; let R = D.filas, hayO = R.some(x => Math.abs(x.sum.otr) > .5), dn = x => x.esRC ? x.pago : 0, dd = x => x.esRC ? x.R.desc + x.R.antApl : x.imput;
     let T = R.reduce((s, x) => ({ p: s.p + dn(x), d: s.d + dd(x), san: s.san + x.sum.san, int: s.int + x.sum.int, cap: s.cap + x.sum.cap, otr: s.otr + x.sum.otr, fav: s.fav + x.R.antRec }), { p: 0, d: 0, san: 0, int: 0, cap: 0, otr: 0, fav: 0 });
     let tipoDoc = d => /^RC\b/.test(d) ? "recibo de caja" : /^NC\b/.test(d) ? "nota crédito" : "ajuste contable";
-    h.push(`<h2>${n}. ${cmEsc(tit("imp", "Imputación de cada pago"))}</h2>`);
+    h.push(H2("imp", "Imputación de cada pago"));
     if (!R.length) h.push(`<p>En el período no se registraron pagos ni abonos a la cuenta de la unidad.</p>`);
     else {
       h.push(`<p>Para cada recibo de caja se separa el dinero realmente recibido de los descuentos y saldos a favor aplicados, y se indica cuánto se aplicó a multas, a intereses de mora, a cuotas${hayO ? ", a otros conceptos" : ""} y a saldo a favor. Las notas crédito y los ajustes no son pagos: disminuyen la deuda sin que ingrese dinero, por eso su valor va en la columna de descuentos y ajustes y no en la de dinero recibido.</p>`);
@@ -8493,9 +8496,9 @@ function rpHtml(D, op, firma) {
   }
   if (sec.has("int")) {
     n++; let R = cmIntCobrados(D.items, op.usura), B = new Map((D.liq || []).map(x => [x.M, x.base1]));
-    h.push(`<h2>${n}. ${cmEsc(tit("int", "Intereses de mora cobrados"))}</h2>`);
+    h.push(H2("int", "Intereses de mora cobrados"));
     h.push(`<p><strong>Tasa.</strong> Conforme al artículo 30 de la Ley 675 de 2001 y al numeral 42.3 del RPH, el interés de mora es una y media (1,5) veces el interés bancario corriente certificado por la Superintendencia Financiera para créditos de consumo y ordinario (tasa de usura), vigente en cada mes.</p>`);
-    (op.formulaInt ?? RP_FORMULA_INT).split(/\n{2,}/).map(t => t.trim()).filter(Boolean).forEach(t => h.push(`<p>${cmEsc(t)}</p>`));
+    (op.formulaInt ?? (rpIntDif(D, op.usura).length ? RP_FORMULA_INT.replace(/ \(cuotas de administración no pagadas; no incluye multas, sanciones, otros cobros ni intereses\)/, "") : RP_FORMULA_INT)).split(/\n{2,}/).map(t => t.trim()).filter(Boolean).forEach(t => h.push(`<p>${cmEsc(t)}</p>`));
     h.push(`<p class="formula">Tasa mensual = (1 + tasa de usura efectiva anual del mes en que se factura)^(1/12) − 1<br>Interés de la mora del mes = Saldo de capital pendiente al cierre del mes × Tasa mensual<br>(se factura en la cuenta de cobro del mes siguiente)</p>`);
     if (!R.filas.length) h.push(`<p>En el período no se cobraron intereses de mora a la unidad.</p>`);
     else { let DI = rpIntDif(D, op.usura), EQ = new Map(DI.map(x => [x.mes + "|" + x.doc, x.equiv])), hayE = DI.length > 0;
@@ -8512,7 +8515,7 @@ function rpHtml(D, op, firma) {
     n++; let S = D.san.filter(it => !op.excl?.[it.doc]), anul = it => it.reversado > .5 && it.monto - it.reversado <= .5;
     let est = it => anul(it) ? `Revertida o anulada con ${it.docsRev.join(", ")}` : [it.reversado > .5 ? `revertida en parte con ${it.docsRev.join(", ")}` : "", it.pagado > .5 ? `pagada con ${it.docsPag.join(", ")}` : "", it.saldo > .5 ? "pendiente de pago" : ""].filter(Boolean).join("; ").replace(/^./, x => x.toUpperCase()) || "—";
     let T = S.reduce((a, x) => ({ m: a.m + x.monto, r: a.r + x.reversado, p: a.p + x.pagado, s: a.s + x.saldo }), { m: 0, r: 0, p: 0, s: 0 }), A = S.filter(anul);
-    h.push(`<h2>${n}. ${cmEsc(tit("san", "Multas y sanciones"))}</h2>`);
+    h.push(H2("san", "Multas y sanciones"));
     if (!S.length) h.push(`<p>En el período no se facturaron multas ni sanciones a la unidad.</p>`);
     else {
       h.push(`<p>Conforme al numeral 42.3 del RPH, cada multa se causa cuando queda en firme la resolución que la impone. A continuación se relacionan todas las cuentas de cobro de multas y sanciones de la unidad en el período, incluidas las que fueron anuladas, con lo que se pagó y lo que se anuló de cada una. Una cuenta de cobro anulada no se cobró: su valor se reversó con la nota contable indicada y no forma parte del saldo.</p>`);
@@ -8524,7 +8527,7 @@ function rpHtml(D, op, firma) {
   }
   if (sec.has("pend")) {
     n++; let P = D.pend, nom = { cap: "Cuota", san: "Multa o sanción", int: "Intereses de mora", otr: "Otros cobros" };
-    h.push(`<h2>${n}. ${cmEsc(tit("pend", `Obligaciones pendientes a ${cbFechaLarga(D.hasta)}`))}</h2>`);
+    h.push(H2("pend", `Obligaciones pendientes a ${cbFechaLarga(D.hasta)}`));
     if (!P.length && D.saldoFin <= .5) h.push(`<p>A esa fecha la unidad no tiene obligaciones pendientes${D.saldoFin < -.5 ? ` y tiene un saldo a favor de ${cbPesos(-D.saldoFin)}` : ""}.</p>`);
     else {
       let hm = D.hasta.slice(0, 7), venc = it => it.mes < hm;
@@ -8537,8 +8540,8 @@ function rpHtml(D, op, firma) {
       relq && h.push(`<p>El interés de ${cbMesLargo(IC.hm)} figura por el valor facturado (${$s(IC.v)}); con la reliquidación indicada en el numeral de intereses queda en ${$s(IC.prop)}.</p>`);
     }
   }
-  let DC = sec.has("doc") ? rpDocsCitados(op.docs).filter(x => x.tipo !== "?") : [];
-  if (DC.length) {
+  let DC0 = sec.has("doc") ? rpDocsCitados(op.docs).filter(x => x.tipo !== "?") : [];
+  let bloqueDocs = (DC, kS, titulo, intro, conMov) => {
     n++; let nomK = { cap: "Cuota", san: "Multa o sanción", int: "Intereses de mora", otr: "Otros cobros" }, k3 = 0, puntos = [];
     let esC = cta => /^(1305|2805)/.test(cta) && !/^130595/.test(cta), notasDe = doc => [...new Set(D.u.M.filter(y => y.doc === doc && y.nota).map(y => y.nota))].slice(0, 4).join(" · ");
     let tabPend = X => { let tot = X.P.reduce((a, x) => a + x.saldo, 0) + X.favor, dif = X.saldo - tot;
@@ -8547,17 +8550,17 @@ function rpHtml(D, op, firma) {
         (Math.abs(X.favor) > .5 ? `<tr><td>Saldo a favor (anticipos)</td><td></td><td></td><td>${$(X.favor)}</td></tr>` : "") +
         (Math.abs(dif) > 1 ? `<tr><td>Partidas no aplicadas a una cuenta de cobro</td><td></td><td></td><td>${$(dif)}</td></tr>` : "") +
         `<tr><td><strong>Total</strong></td><td></td><td></td><td>${$bs(X.saldo)}</td></tr></tbody></table>`; };
-    h.push(`<h2>${n}. ${cmEsc(tit("doc", "Documentos citados en la solicitud"))}</h2>`);
-    h.push(`<p>Para cada documento que se cita en la solicitud se indica lo que registra la contabilidad de la copropiedad: su fecha, sus conceptos y valores, lo que estaba pendiente en la cuenta de la unidad en ese momento y cómo se aplicó. Al final se relacionan, uno por uno, los movimientos de la cuenta de la unidad entre el primero y el último de los documentos citados.</p>`);
+    let N3 = () => op.porSolicitud ? "" : `${n}.${k3}. `;
+    h.push(H2(kS, titulo)); intro && h.push(`<p>${intro}</p>`);
     for (const x of DC) {
       let E = rpBuscarDoc(D, x), cita = x.txt ? ` (${cmEsc(x.txt)})` : "", acl = String(op.docTxt?.[x.clave] || "").trim();
       k3++;
       if (x.tipo === "fecha") {
-        h.push(`<h3>${n}.${k3}. Saldo de la cuenta al ${cbFechaLarga(x.f)}${cita}</h3>`);
+        h.push(`<h3>${N3()}Saldo de la cuenta al ${cbFechaLarga(x.f)}${cita}</h3>`);
         if (!E) h.push(`<p>La fecha está fuera del período de esta respuesta (${per}).</p>`);
         else { let X = rpPendA(D, x.f, !1); puntos.push(x.f); h.push(`<p>Según la contabilidad, al cierre del ${cbFechaLarga(x.f)} la cuenta de la unidad tenía un saldo de ${$bs(X.saldo)}, compuesto así:</p>`, tabPend(X)); }
       } else if (x.tipo === "FV") {
-        h.push(`<h3>${n}.${k3}. Cuenta de cobro N.° ${cmEsc(x.n)}${cita}</h3>`);
+        h.push(`<h3>${N3()}Cuenta de cobro N.° ${cmEsc(x.n)}${cita}</h3>`);
         if (!E) h.push(`<p>La cuenta de cobro N.° ${cmEsc(x.n)} no figura en los registros contables de la unidad del período de esta respuesta.</p>`);
         else {
           let F = E.F, X = rpPendA(D, F.f, !0), its = D.items.filter(it => it.doc === F.doc && !it.ini), pags = its.flatMap(it => it.pag.map(p => ({ ...p, k: it.k }))).sort((a, b) => String(a.f).localeCompare(String(b.f)) || String(a.doc).localeCompare(String(b.doc))), resto = its.reduce((a, it) => a + it.monto - it.pag.reduce((t, p) => t + p.v, 0), 0);
@@ -8569,7 +8572,7 @@ function rpHtml(D, op, firma) {
         }
       } else {
         let esR = x.tipo === "RC";
-        h.push(`<h3>${n}.${k3}. ${esR ? "Recibo de caja" : "Nota"} N.° ${cmEsc(x.n)}${cita}</h3>`);
+        h.push(`<h3>${N3()}${esR ? "Recibo de caja" : "Nota"} N.° ${cmEsc(x.n)}${cita}</h3>`);
         if (!E) h.push(`<p>${esR ? "El recibo de caja" : "La nota"} N.° ${cmEsc(x.n)} no figura en los registros contables de la unidad del período de esta respuesta.</p>`);
         else {
           let fl = E.fila, R = fl.R, A = fl.antes || [], nt = notasDe(R.doc), orden = { san: 0, int: 1, otr: 2, cap: 3 }, det = (fl.det || []).filter(p => Math.abs(p.v) > .5).sort((a, b) => orden[a.k] - orden[b.k] || String(a.it.mes).localeCompare(String(b.it.mes)));
@@ -8584,9 +8587,9 @@ function rpHtml(D, op, firma) {
       acl && h.push(`<p><strong>Aclaración.</strong> ${cmEsc(acl)}</p>`);
     }
     let pts = [...new Set(puntos)].sort();
-    if (pts.length > 1) {
+    if (conMov && pts.length > 1) {
       let a = pts[0], b = pts[pts.length - 1], X0 = rpPendA(D, a, !0), s0 = X0.saldo, L = D.u.M.filter(m => m.f >= a && m.f <= b && esC(m.cta)).sort((p, q) => p.f.localeCompare(q.f) || (q.db > 0) - (p.db > 0) || p.doc.localeCompare(q.doc));
-      k3++; h.push(`<h3>${n}.${k3}. Movimientos de la cuenta entre el ${cbFechaLarga(a)} y el ${cbFechaLarga(b)}</h3>`);
+      k3++; h.push(`<h3>${N3()}Movimientos de la cuenta entre el ${cbFechaLarga(a)} y el ${cbFechaLarga(b)}</h3>`);
       h.push(`<p>Conciliación movimiento por movimiento de la cuenta de la unidad (cuentas 1305 de cartera y 2805 de anticipos), desde un saldo de ${$bs(s0)} al cierre del día anterior al ${cbFechaLarga(a)}. Los débitos aumentan la deuda (cuotas, intereses, multas); los créditos la disminuyen (pagos, descuentos, notas y reversiones).</p>`);
       let run = s0;
       h.push(`<table><thead><tr><th>Fecha</th><th>Documento</th><th>Concepto</th><th>Nota contable</th><th>Débito</th><th>Crédito</th><th>Saldo</th></tr></thead><tbody><tr><td></td><td></td><td>Saldo anterior</td><td></td><td></td><td></td><td>${$s(s0)}</td></tr>` +
@@ -8594,8 +8597,15 @@ function rpHtml(D, op, firma) {
         `<tr><td><strong>Total</strong></td><td></td><td></td><td></td><td>${$b(L.reduce((s, m) => s + m.db, 0))}</td><td>${$b(L.reduce((s, m) => s + m.cr, 0))}</td><td>${$bs(run)}</td></tr></tbody></table>`);
       h.push(`<p>Las diferencias entre los documentos citados se explican por los movimientos de este cuadro: cada saldo resulta del anterior más los débitos y menos los créditos registrados entre una fecha y otra.</p>`);
     }
+  };
+  if (DC0.length) {
+    if (op.porSolicitud) {
+      let rc = DC0.filter(x => x.tipo === "RC" || x.tipo === "NC"), cc = DC0.filter(x => x.tipo === "FV" || x.tipo === "fecha");
+      rc.length && bloqueDocs(rc, "docRC", rc.length > 1 ? "Recibos de caja citados" : "Recibo de caja citado", "Para cada recibo se indica lo que estaba pendiente en la cuenta cuando se hizo el pago y cómo lo aplicó la contabilidad.", !1);
+      cc.length && bloqueDocs(cc, "docCC", "Cuentas de cobro y estado de cuenta citados", "Para cada documento se indica lo que registra la contabilidad. Al final se relacionan, uno por uno, los movimientos de la cuenta entre el primero y el último, que explican las diferencias entre ellos.", !0);
+    } else bloqueDocs(DC0, "doc", "Documentos citados en la solicitud", "Para cada documento que se cita en la solicitud se indica lo que registra la contabilidad de la copropiedad: su fecha, sus conceptos y valores, lo que estaba pendiente en la cuenta de la unidad en ese momento y cómo se aplicó. Al final se relacionan, uno por uno, los movimientos de la cuenta de la unidad entre el primero y el último de los documentos citados.", !0);
   }
-  if (corr.length) {
+  if (corr.length && !op.porSolicitud) {
     h.push(`<p><strong>Correspondencia con las solicitudes.</strong></p>`);
     h.push(`<table><thead><tr><th>Solicitudes</th><th>Numeral de esta respuesta</th><th>Tema</th></tr></thead><tbody>` + corr.map(c => `<tr><td>${cmEsc(c.s)}</td><td>${c.n}</td><td>${cmEsc(c.t)}</td></tr>`).join("") + `</tbody></table>`);
   }
@@ -8622,8 +8632,10 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
   let hoy = new Date().toISOString().slice(0, 10);
   let [B, setB] = Ve.useState(null), [err, setErr] = Ve.useState(null), [rec, setRec] = Ve.useState(0), [D, setD] = Ve.useState(null), [oc, setOc] = Ve.useState(null), [local, setLocal] = Ve.useState(null), [q, setQ] = Ve.useState(""), [com, setCom] = Ve.useState(null);
   let [op, setOp] = Ve.useState({ unidad: "", desde: "", hasta: "", dirigida: "propietario", trato: "", fecha: hoy, resol: {}, firme: {}, excl: {}, otrosTxt: {}, intCorte: "explicar", motivoSinInfo: "", motivoSinMov: "", notaPeriodo: "", firmaPor: "dairo", secciones: RP_SECC.map(s => s[0]), copia: "Administración, Agrupación Reserva del Mar P.H.", anexos: "", referencia: "", intro: "", cierre: "Quedamos atentos a cualquier aclaración adicional.", usura: {}, solic: {}, docs: "", docTxt: {} });
-  let [rcs, setRcs] = Ve.useState([]), refRc = Ve.useRef(null);
+  let [rcs, setRcs] = Ve.useState([]), refRc = Ve.useRef(null), [avz, setAvz] = Ve.useState(!1);
   let set = (k, v) => setOp(o => ({ ...o, [k]: v }));
+  /* carta por solicitud ya preparada: se ocultan los campos de armado y solo queda lo que falta completar */
+  let verAvz = avz || !op.porSolicitud;
   Ve.useEffect(() => { let vivo = !0; setB(null); cmImpBase(ses, rec > 0).then(b => rpBaseMas(ses, b)).then(b => vivo && setB(b)).catch(e => vivo && setErr(e?.message ?? String(e))); return () => { vivo = !1; }; }, [ses, rec]);
   Ve.useEffect(() => { if (!B?.comunicados) return; let vivo = !0; B.comunicados.then(c => vivo && setCom(c)); return () => { vivo = !1; }; }, [B]);
   Ve.useEffect(() => { if (!B || !op.unidad) { setD(null); return; } let vivo = !0; rpPreparar(ses, B, op, local).then(r => vivo && setD(r)).catch(e => { console.error(e); vivo && setD({ avisos: ["No se pudo armar la respuesta: " + (e?.message ?? e)] }); }); return () => { vivo = !1; }; }, [B, local, op.unidad, op.desde, op.hasta, JSON.stringify(op.usura), JSON.stringify(op.excl || {})]);
@@ -8650,13 +8662,13 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
   let rcPer = listo ? D.filas.filter(x => x.esRC).map(x => x.R.doc) : [], IC = listo ? rpIntCorte(D) : null, pend = [];
   if (listo) {
     D.sinInfo?.length && !op.motivoSinInfo?.trim() && pend.push(`Explique por qué no hay información de ${rpRangos(D.sinInfo)}.`);
-    D.sinMov?.length && !op.motivoSinMov?.trim() && pend.push(`Revise los meses sin movimientos (${rpRangos(D.sinMov)}) y, si corresponde, escriba el motivo.`);
+    verAvz && D.sinMov?.length && !op.motivoSinMov?.trim() && pend.push(`Revise los meses sin movimientos (${rpRangos(D.sinMov)}) y, si corresponde, escriba el motivo.`);
     op.secciones.includes("san") && D.san.filter(it => it.doc && !op.excl?.[it.doc] && !(it.reversado > .5 && it.monto - it.reversado <= .5) && (!(op.resol?.[it.doc] || rpResNota(it)) || !op.firme?.[it.doc])).forEach(it => pend.push(`Multa ${it.doc} (${cbPesos(it.monto)}): falta ${!(op.resol?.[it.doc] || rpResNota(it)) ? "la resolución y " : ""}la fecha en que quedó en firme.`));
     rpOtros(D, op).filter(o => !o.txt).forEach(o => pend.push(`«Otros» de ${cbMesLargo(o.it.mes)} (${cbPesos(o.it.monto)}, ${o.it.doc}): escriba qué concepto es.`));
     rcPer.length && !rcs.length && pend.push(`Adjunte los recibos de caja del período en PDF (${rcPer.length}: ${rcPer.join(", ")}).`);
     op.firmaPor !== "dairo" && pend.push("La respuesta debe ir firmada por contador público con tarjeta profesional: elija a Dairo Ortega Palomino en «Firma».");
     op.secciones.includes("doc") && rpDocsCitados(op.docs).forEach(x => { if (x.tipo === "?") pend.push(`Documentos citados: no se reconoce «${x.linea}» (escriba RC, cuenta de cobro, NC o una fecha dd/mm/aaaa).`); else if (!rpBuscarDoc(D, x)) pend.push(x.tipo === "fecha" ? `La fecha ${cbFecha(x.f)} de los documentos citados está fuera del período de la respuesta.` : `«${x.linea}» no aparece en los registros contables de la unidad del período: revise el número o amplíe el período.`); });
-    if (op.secciones.includes("int")) { let DI = rpIntDif(D, op.usura); DI.length && pend.push(`Intereses de ${DI.map(x => `${cbMesLargo(x.mes)} (${x.doc}: cobrado ${cbPesos(x.cob)}, que equivale a una base de ${cbPesos(Math.round(x.equiv))}; el saldo de cuotas al cierre del mes anterior era ${cbPesos(x.base)})`).join("; ")}: lo cobrado no sale de la fórmula. La carta lo muestra en la columna «Base equivalente al interés cobrado». Revise el texto de la fórmula y explique la base en «Aclaración» o en el párrafo final.`); }
+    if (op.secciones.includes("int")) { let DI = rpIntDif(D, op.usura); DI.length && pend.push(`Intereses de ${DI.map(x => `${cbMesLargo(x.mes)} (${x.doc}: cobrado ${cbPesos(x.cob)}, que equivale a una base de ${cbPesos(Math.round(x.equiv))}; el saldo de cuotas al cierre del mes anterior era ${cbPesos(x.base)})`).join("; ")}: lo cobrado no sale de la fórmula. La carta lo muestra en la columna «Base equivalente al interés cobrado».`); }
   }
   let excel = async () => { setOc("xlsx"); try { await BL(ses, `Auxiliar_${op.unidad.replace(/[^A-Za-z0-9]+/g, "_")}_${D.hasta}.xlsx`, await Yn(rpExcel(D, op, config)), notificar); } catch (e) { notificar("error", "No se pudo generar el Excel: " + (e?.message ?? e)); } setOc(null); };
   let registrar = async () => {
@@ -8695,29 +8707,30 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
           rpH("span", { className: "tenue" }, `Pagos de propietarios cargados: ${B.meses.length ? `${cbMesLargo(B.meses[0].mes)} a ${cbMesLargo(B.meses[B.meses.length - 1].mes)}` : "ninguno"}. Para responder desde antes, exporte de World Office el libro auxiliar de la unidad (cuentas 1305 y 2805) desde la fecha pedida y súbalo aquí; no reemplaza lo cargado.`))),
     op.unidad && rpH("section", { className: "panel", style: { marginTop: 12 } },
       RP_PLANTILLAS.some(p => p.unidad === op.unidad) && rpH("div", { className: "aviso", style: { marginBottom: 10, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" } }, rpH("span", null, "Hay una solicitud preparada para esta unidad:"), RP_PLANTILLAS.filter(p => p.unidad === op.unidad).map((p, i) => rpH("button", { key: i, type: "button", className: "btn btn-sm btn-primario", onClick: () => setOp(o => ({ ...o, ...JSON.parse(JSON.stringify(p.op)), plantilla: p.id })) }, "Cargar: " + p.etiqueta)), rpH("span", { className: "tenue" }, "Llena destinatario, referencia, solicitudes y documentos citados; las cifras salen de la contabilidad.")),
-      rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", alignItems: "flex-end" } },
+      op.porSolicitud && rpH("div", { className: "fila", style: { gap: 10, alignItems: "center", marginBottom: 10, flexWrap: "wrap" } }, rpH("span", null, rpH("b", null, "La carta está armada por solicitud con la contabilidad. "), "Complete lo que pide «Antes de enviar», revise la carta abajo y pulse «Registrar»."), rpH("button", { type: "button", className: "btn btn-sm", onClick: () => setAvz(v => !v) }, avz ? "Ocultar opciones avanzadas" : "Opciones avanzadas")),
+      verAvz && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", alignItems: "flex-end" } },
         campo("Dirigida a", rpH("select", { value: op.dirigida, onChange: e => set("dirigida", e.target.value) }, rpH("option", { value: "propietario" }, "Propietario de la unidad"), rpH("option", { value: "administracion" }, "Administración"), rpH("option", { value: "otro" }, "Otro (apoderado, juzgado…)"))),
         campo("Trato", rpH("select", { value: op.trato || (op.dirigida === "propietario" ? D?.trato : "") || "Señores", onChange: e => set("trato", e.target.value) }, ["Señora", "Señor", "Señores", "Doctor", "Doctora"].map(t => rpH("option", { key: t, value: t }, t)))),
         op.dirigida === "propietario" && campo("Nombre(s)", rpH("input", { value: op.nombre || D?.nombre || "", onChange: e => set("nombre", e.target.value) }), 260),
         op.dirigida === "propietario" && campo("Correo", rpH("input", { value: op.correo ?? D?.correo ?? "", onChange: e => set("correo", e.target.value) }), 200),
         op.dirigida === "otro" && campo("Nombre", rpH("input", { value: op.otroNombre || "", onChange: e => set("otroNombre", e.target.value) }), 240),
         op.dirigida === "otro" && campo("Cargo / calidad", rpH("input", { value: op.otroCargo || "", onChange: e => set("otroCargo", e.target.value) }), 240)),
-      rpH("div", { style: { marginTop: 10 } }, campo("Referencia", area("referencia", 2, `Estado de cuenta, imputación de pagos e intereses de mora del ${rpLargaU(op.unidad)}.`))),
-      rpH("div", { style: { marginTop: 8 } }, campo("Párrafo inicial (separe párrafos con una línea en blanco)", area("intro", 3, "Ej.: En cumplimiento del fallo de tutela del 18 de noviembre de 2026 (radicado 47-001-40-09-007-2026-00595-00), el área de Contabilidad da respuesta complementaria a las solicitudes 16 a 21, 23 y 36 de su petición del 2 de octubre de 2026."))),
-      rpH("div", { className: "fila", style: { gap: 14, flexWrap: "wrap", marginTop: 10 } }, RP_SECC.map(([k, t]) => rpH("label", { key: k, style: { display: "flex", gap: 6, alignItems: "center" } }, rpH("input", { type: "checkbox", checked: op.secciones.includes(k), onChange: e => set("secciones", e.target.checked ? RP_SECC.map(s => s[0]).filter(x => x === k || op.secciones.includes(x)) : op.secciones.filter(x => x !== k)) }), t))),
-      rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 8, alignItems: "flex-end" } }, rpH("span", { className: "tenue" }, "Solicitudes que responde cada numeral (opcional: salen en el título y en el cuadro de correspondencia):"), RP_SECC.filter(([k]) => k !== "proc" && op.secciones.includes(k)).map(([k, t]) => campo(t, rpH("input", { key: k, value: op.solic?.[k] ?? "", placeholder: "16, 17 y 41", onChange: e => set("solic", { ...op.solic, [k]: e.target.value }) }), 150))),
-      op.secciones.includes("doc") && rpH("div", { style: { marginTop: 8 } }, campo("Documentos citados en la solicitud, uno por línea: recibos de caja, cuentas de cobro, notas o la fecha de un estado de cuenta (dd/mm/aaaa). La app explica cada uno con la contabilidad y concilia los movimientos entre ellos.", area("docs", 4, "Recibo de caja 28772 del 31 de agosto de 2026\nCuenta de cobro 29578\n18/09/2026 estado de cuenta impreso"))),
-      op.secciones.includes("doc") && listo && rpDocsCitados(op.docs).some(x => x.tipo !== "?") && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 8, alignItems: "flex-end" } }, rpH("span", { className: "tenue" }, "Aclaración de Contabilidad para cada documento (opcional; sale debajo de su cuadro):"), rpDocsCitados(op.docs).filter(x => x.tipo !== "?").map(x => campo(`${x.tipo === "fecha" ? "Saldo al " + cbFecha(x.f) : (x.tipo === "FV" ? "Cuenta de cobro " : x.tipo + " ") + x.n}${rpBuscarDoc(D, x) ? "" : " · no encontrado"}`, rpH("input", { key: x.clave, value: op.docTxt?.[x.clave] ?? "", onChange: e => set("docTxt", { ...op.docTxt, [x.clave]: e.target.value }) }), 320))),
-      op.secciones.includes("int") && rpH("div", { style: { marginTop: 8 } }, campo("Fórmula de intereses que aplica la contabilidad (revísela)", rpH("textarea", { rows: 2, value: op.formulaInt ?? RP_FORMULA_INT, onChange: e => set("formulaInt", e.target.value), style: { width: "100%" } }))),
-      rpH("div", { style: { marginTop: 8 } }, campo("Párrafo final", area("cierre", 2, ""))),
-      rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 8 } }, campo("Copia", rpH("input", { value: op.copia, onChange: e => set("copia", e.target.value) }), 300), campo("Anexos (opcional)", rpH("input", { value: op.anexos, onChange: e => set("anexos", e.target.value) }), 300)),
-      D?.sanCand?.length > 0 && op.secciones.includes("san") && rpH("div", { style: { marginTop: 10 } }, rpH("span", { className: "tenue" }, "Cuentas de cobro de multas y sanciones (incluidas las anuladas). Todas van en «Multas y sanciones»; si desmarca alguna, pasa a «Otros» con su nota contable."), rpH("div", { className: "fila", style: { gap: 14, flexWrap: "wrap", marginTop: 4 } }, (D.sanCand || []).map(x => { let it = D.san.find(y => y.doc === x.doc), auto = !!it && it.reversado > .5 && it.monto - it.reversado <= .5; return rpH("label", { key: x.doc, style: { display: "flex", gap: 6, alignItems: "center" } }, rpH("input", { type: "checkbox", checked: !op.excl?.[x.doc], onChange: e => set("excl", { ...op.excl, [x.doc]: !e.target.checked }) }), `${x.doc} · ${cbFecha(x.f)} · ${cbPesos(x.monto)}${x.nota ? " · " + x.nota : ""}${auto ? " (anulada con " + it.docsRev.join(", ") + ")" : ""}`); }))),
+      verAvz && rpH("div", { style: { marginTop: 10 } }, campo("Referencia", area("referencia", 2, `Estado de cuenta, imputación de pagos e intereses de mora del ${rpLargaU(op.unidad)}.`))),
+      verAvz && rpH("div", { style: { marginTop: 8 } }, campo("Párrafo inicial (separe párrafos con una línea en blanco)", area("intro", 3, "Ej.: En cumplimiento del fallo de tutela del 18 de noviembre de 2026 (radicado 47-001-40-09-007-2026-00595-00), el área de Contabilidad da respuesta complementaria a las solicitudes 16 a 21, 23 y 36 de su petición del 2 de octubre de 2026."))),
+      verAvz && rpH("div", { className: "fila", style: { gap: 14, flexWrap: "wrap", marginTop: 10 } }, RP_SECC.map(([k, t]) => rpH("label", { key: k, style: { display: "flex", gap: 6, alignItems: "center" } }, rpH("input", { type: "checkbox", checked: op.secciones.includes(k), onChange: e => set("secciones", e.target.checked ? RP_SECC.map(s => s[0]).filter(x => x === k || op.secciones.includes(x)) : op.secciones.filter(x => x !== k)) }), t))),
+      verAvz && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 8, alignItems: "flex-end" } }, rpH("span", { className: "tenue" }, "Solicitudes que responde cada numeral (opcional: salen en el título y en el cuadro de correspondencia):"), RP_SECC.filter(([k]) => k !== "proc" && op.secciones.includes(k)).map(([k, t]) => campo(t, rpH("input", { key: k, value: op.solic?.[k] ?? "", placeholder: "16, 17 y 41", onChange: e => set("solic", { ...op.solic, [k]: e.target.value }) }), 150))),
+      verAvz && op.secciones.includes("doc") && rpH("div", { style: { marginTop: 8 } }, campo("Documentos citados en la solicitud, uno por línea: recibos de caja, cuentas de cobro, notas o la fecha de un estado de cuenta (dd/mm/aaaa). La app explica cada uno con la contabilidad y concilia los movimientos entre ellos.", area("docs", 4, "Recibo de caja 28772 del 31 de agosto de 2026\nCuenta de cobro 29578\n18/09/2026 estado de cuenta impreso"))),
+      verAvz && op.secciones.includes("doc") && listo && rpDocsCitados(op.docs).some(x => x.tipo !== "?") && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 8, alignItems: "flex-end" } }, rpH("span", { className: "tenue" }, "Aclaración de Contabilidad para cada documento (opcional; sale debajo de su cuadro):"), rpDocsCitados(op.docs).filter(x => x.tipo !== "?").map(x => campo(`${x.tipo === "fecha" ? "Saldo al " + cbFecha(x.f) : (x.tipo === "FV" ? "Cuenta de cobro " : x.tipo + " ") + x.n}${rpBuscarDoc(D, x) ? "" : " · no encontrado"}`, rpH("input", { key: x.clave, value: op.docTxt?.[x.clave] ?? "", onChange: e => set("docTxt", { ...op.docTxt, [x.clave]: e.target.value }) }), 320))),
+      verAvz && op.secciones.includes("int") && rpH("div", { style: { marginTop: 8 } }, campo("Fórmula de intereses que aplica la contabilidad (revísela)", rpH("textarea", { rows: 2, value: op.formulaInt ?? RP_FORMULA_INT, onChange: e => set("formulaInt", e.target.value), style: { width: "100%" } }))),
+      verAvz && rpH("div", { style: { marginTop: 8 } }, campo("Párrafo final", area("cierre", 2, ""))),
+      verAvz && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 8 } }, campo("Copia", rpH("input", { value: op.copia, onChange: e => set("copia", e.target.value) }), 300), campo("Anexos (opcional)", rpH("input", { value: op.anexos, onChange: e => set("anexos", e.target.value) }), 300)),
+      verAvz && D?.sanCand?.length > 0 && op.secciones.includes("san") && rpH("div", { style: { marginTop: 10 } }, rpH("span", { className: "tenue" }, "Cuentas de cobro de multas y sanciones (incluidas las anuladas). Todas van en «Multas y sanciones»; si desmarca alguna, pasa a «Otros» con su nota contable."), rpH("div", { className: "fila", style: { gap: 14, flexWrap: "wrap", marginTop: 4 } }, (D.sanCand || []).map(x => { let it = D.san.find(y => y.doc === x.doc), auto = !!it && it.reversado > .5 && it.monto - it.reversado <= .5; return rpH("label", { key: x.doc, style: { display: "flex", gap: 6, alignItems: "center" } }, rpH("input", { type: "checkbox", checked: !op.excl?.[x.doc], onChange: e => set("excl", { ...op.excl, [x.doc]: !e.target.checked }) }), `${x.doc} · ${cbFecha(x.f)} · ${cbPesos(x.monto)}${x.nota ? " · " + x.nota : ""}${auto ? " (anulada con " + it.docsRev.join(", ") + ")" : ""}`); }))),
       D?.san?.some(it => it.doc) && op.secciones.includes("san") && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 10, alignItems: "flex-end" } }, rpH("span", { className: "tenue" }, "Resolución que originó cada multa (si la nota contable no la trae):"), D.san.filter(it => it.doc && !op.excl?.[it.doc] && !(it.reversado > .5 && it.monto - it.reversado <= .5)).map(it => campo(`${it.doc} · ${cbFecha(it.f)} · ${cbPesos(it.monto)} · cta ${(it.ctas || []).join(", ")}${it.notas?.length ? " · " + it.notas.join(" · ") : ""}`, rpH("input", { key: it.doc, value: op.resol?.[it.doc] ?? "", placeholder: "Resolución No. 234-521 de 2026", onChange: e => set("resol", { ...op.resol, [it.doc]: e.target.value }) }), 260))),
       D?.san?.some(it => it.doc) && op.secciones.includes("san") && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 8, alignItems: "flex-end" } }, rpH("span", { className: "tenue" }, "Fecha en que quedó en firme cada resolución:"), D.san.filter(it => it.doc && !op.excl?.[it.doc] && !(it.reversado > .5 && it.monto - it.reversado <= .5)).map(it => campo(`${op.resol?.[it.doc] || rpResNota(it) || it.doc}`, rpH("input", { key: it.doc, type: "date", value: op.firme?.[it.doc] ?? "", onChange: e => set("firme", { ...op.firme, [it.doc]: e.target.value }) }), 200))),
       listo && rpOtros(D, op).length > 0 && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", marginTop: 10, alignItems: "flex-end" } }, rpH("span", { className: "tenue" }, "Concepto de cada cobro «Otros» (sale en la carta):"), rpOtros(D, op).map(o => campo(`${o.it.doc} · ${cbMesTxt(o.it.mes)} · ${cbPesos(o.it.monto)} · cta ${o.ctas.join(", ")}${o.nota ? " · " + o.nota : ""}`, rpH("input", { value: op.otrosTxt?.[o.it.doc] ?? "", placeholder: "Ej.: reposición de manilla de acceso", onChange: e => set("otrosTxt", { ...op.otrosTxt, [o.it.doc]: e.target.value }) }), 320))),
       listo && D.sinInfo?.length > 0 && rpH("div", { style: { marginTop: 8 } }, campo(`No hay información de ${rpRangos(D.sinInfo)}. Diga concretamente por qué (completa la frase «No hay información de … porque …»)`, area("motivoSinInfo", 2, "Ej.: el propietario adquirió el inmueble el 15 de marzo de 2023 (E.P. …), y los registros anteriores corresponden al propietario anterior"))),
-      listo && D.sinMov?.length > 0 && rpH("div", { style: { marginTop: 8 } }, campo(`Meses sin movimientos en la cuenta de la unidad: ${rpRangos(D.sinMov)}. Motivo (opcional)`, area("motivoSinMov", 2, "Ej.: el inmueble estaba a nombre de la constructora"))),
-      listo && rpH("div", { style: { marginTop: 8 } }, campo("Nota adicional sobre el período (opcional)", area("notaPeriodo", 2, ""))),
+      verAvz && listo && D.sinMov?.length > 0 && rpH("div", { style: { marginTop: 8 } }, campo(`Meses sin movimientos en la cuenta de la unidad: ${rpRangos(D.sinMov)}. Motivo (opcional)`, area("motivoSinMov", 2, "Ej.: el inmueble estaba a nombre de la constructora"))),
+      verAvz && listo && rpH("div", { style: { marginTop: 8 } }, campo("Nota adicional sobre el período (opcional)", area("notaPeriodo", 2, ""))),
       listo && rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", alignItems: "center", marginTop: 10 } },
         rpH("button", { type: "button", className: "btn btn-sm", onClick: () => refRc.current?.click() }, "Adjuntar recibos de caja (PDF)"),
         rpH("input", { ref: refRc, type: "file", hidden: !0, multiple: !0, accept: ".pdf", onChange: e => { let f = e.target.files; subirRc(f).finally(() => { e.target.value = ""; }); } }),
