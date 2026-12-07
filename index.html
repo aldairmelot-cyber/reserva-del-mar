@@ -8446,11 +8446,6 @@ function rpHtml(D, op, firma) {
     /* resumen por año */
     let A = new Map(); for (const x of T) { let y = x.M.slice(0, 4); A.has(y) || A.set(y, { y, ini: x.ini, c: 0, o: 0, m: 0, i: 0, p: 0, d: 0, a: 0, fin: 0 }); let r = A.get(y); r.c += x.ord + x.ext; r.o += x.otr || 0; r.m += x.san; r.i += x.int; r.p += x.pagos; r.d += x.desc; r.a += x.aj; r.fin = x.fin; }
     let Y = [...A.values()];
-    if (Y.length > 1) {
-      h.push(`<p>Resumen por año de los movimientos de la cuenta ${per}:</p>`);
-      h.push(`<table><thead><tr><th>Año</th><th>Saldo inicial</th><th>Cuotas</th>${hayO ? "<th>Otros</th>" : ""}<th>Multas</th><th>Intereses</th><th>Recibido</th><th>Desc. p. p.</th><th>NC y ajustes</th><th>Saldo final</th></tr></thead><tbody>` +
-        Y.map(r => `<tr><td>${r.y}</td><td>${$s(r.ini)}</td><td>${$(r.c)}</td>${hayO ? `<td>${$(r.o)}</td>` : ""}<td>${$(r.m)}</td><td>${$(r.i)}</td><td>${$(-r.p)}</td><td>${$(-r.d)}</td><td>${$(-r.a)}</td><td>${$s(r.fin)}</td></tr>`).join("") + `</tbody></table>`);
-    }
     /* intereses de los años anteriores al del corte, desde el año pedido (los años sin registros se dicen aparte) */
     let y0 = +(D.pedido || D.desde).slice(0, 4), y1 = +D.hasta.slice(0, 4) - 1, SI = new Set(D.sinInfo || []), yA = [];
     for (let y = y0; y <= y1; y++) { let ms = Array.from({ length: 12 }, (_, k) => `${y}-${String(k + 1).padStart(2, "0")}`).filter(M => M >= (D.pedido || D.desde)), r = A.get(String(y)); yA.push({ y, nada: ms.every(M => SI.has(M)), i: r ? r.i : 0 }); }
@@ -8462,10 +8457,21 @@ function rpHtml(D, op, firma) {
       sin.length && t.push(`En ${L(sin.map(r => r.y))} no se cobraron intereses de mora a la unidad.`);
       h.push(`<p><strong>Intereses de mora ${rng}.</strong> ${t.join(" ")}</p>`);
     }
-    h.push(`<p>Detalle mes a mes según los registros contables. «Cuota» es la cuota ordinaria de administración; «Retroactivo» es el mayor valor de la cuota ordinaria cobrado por el incremento aprobado para el año${hayO ? "; «Otros» son los cobros que se detallan debajo del cuadro" : ""}. «Recibido» es solo el dinero que efectivamente ingresó por pagos del propietario. «Desc. p. p.» es el descuento del 10 % por pronto pago (pago dentro de los primeros quince días), y «NC y ajustes» agrupa notas crédito, cruces y reclasificaciones; ninguno de los dos es dinero recibido.</p>`);
-    h.push(`<table><thead><tr><th>Mes</th><th>Saldo inicial</th><th>Cuota</th><th>Retroactivo</th>${hayO ? "<th>Otros</th>" : ""}<th>Multas</th><th>Intereses</th><th>Recibido</th><th>Desc. p. p.</th><th>NC y ajustes</th><th>Saldo final</th></tr></thead><tbody>` +
-      T.map(x => SI.has(x.M) ? `<tr><td>${cbMesTxt(x.M)}</td><td>Sin información</td>${"<td></td>".repeat(hayO ? 9 : 8)}</tr>` : `<tr><td>${cbMesTxt(x.M)}</td><td>${$s(x.ini)}</td><td>${$(x.ord)}</td><td>${$(x.ext)}</td>${hayO ? `<td>${$(x.otr)}</td>` : ""}<td>${$(x.san)}</td><td>${$(x.int)}</td><td>${$(-x.pagos)}</td><td>${$(-x.desc)}</td><td>${$(-x.aj)}</td><td>${$s(x.fin)}</td></tr>`).join("") +
-      `<tr><td><strong>Total</strong></td><td>${$bs(T[0]?.ini ?? 0)}</td><td>${$b(s("ord"))}</td><td>${$b(s("ext"))}</td>${hayO ? `<td>${$b(s("otr"))}</td>` : ""}<td>${$b(s("san"))}</td><td>${$b(s("int"))}</td><td>${$b(-s("pagos"))}</td><td>${$b(-s("desc"))}</td><td>${$b(-s("aj"))}</td><td>${$bs(D.saldoFin)}</td></tr></tbody></table>`);
+    /* un solo cuadro: meses con movimiento, total de cada año y total del período; las casillas sin valor van en blanco */
+    let vv = x => Math.abs(x) < .5 ? "" : x < 0 ? "(" + cbPesos(-x) + ")" : cbPesos(x), conMov = x => ["ord", "ext", "otr", "san", "int", "pagos", "desc", "aj"].some(k => Math.abs(x[k] || 0) > .5);
+    let filaM = (et, r, neg) => { let w = t => neg ? `<strong>${t}</strong>` : t; return `<tr><td>${w(et)}</td><td>${w($s(r.ini))}</td><td>${w(vv(r.c))}</td>${hayO ? `<td>${w(vv(r.o))}</td>` : ""}<td>${w(vv(r.m))}</td><td>${w(vv(r.i))}</td><td>${w(vv(-r.p))}</td><td>${w(vv(-r.d))}</td><td>${w($s(r.fin))}</td></tr>`; };
+    let deMes = x => ({ ini: x.ini, c: x.ord + x.ext, o: x.otr || 0, m: x.san, i: x.int, p: x.pagos, d: x.desc + x.aj, fin: x.fin });
+    let suma = L => L.length ? L.slice(1).reduce((r, x) => ({ ...r, c: r.c + x.c, o: r.o + x.o, m: r.m + x.m, i: r.i + x.i, p: r.p + x.p, d: r.d + x.d, fin: x.fin }), { ...L[0] }) : null;
+    let omit = T.filter(x => !SI.has(x.M) && !conMov(x)).map(x => x.M), filas = [];
+    for (const y of [...new Set(T.map(x => x.M.slice(0, 4)))]) {
+      let TY = T.filter(x => x.M.slice(0, 4) === y && !SI.has(x.M)).map(x => ({ x, r: deMes(x) }));
+      if (!TY.length) continue;
+      TY.filter(o => conMov(o.x)).forEach(o => filas.push(filaM(cbMesTxt(o.x.M), o.r)));
+      filas.push(filaM(`Total ${y}`, suma(TY.map(o => o.r)), !0));
+    }
+    let tot = suma(T.filter(x => !SI.has(x.M)).map(deMes));
+    h.push(`<p>Movimientos de la cuenta mes a mes según los registros contables, con el total de cada año. «Cuotas» incluye la cuota ordinaria de administración y el retroactivo por el incremento del año${hayO ? "; «Otros» son los cobros que se detallan debajo del cuadro" : ""}. «Pagos» es el dinero que efectivamente ingresó. «Desc. y notas» agrupa el descuento por pronto pago, las notas crédito y los ajustes, que no son dinero recibido.${omit.length ? ` No se muestran los meses sin movimientos (${rpRangos(omit)}).` : ""}${SI.size ? ` De ${rpRangos([...SI])} no hay información.` : ""}</p>`);
+    tot && h.push(`<table><thead><tr><th>Mes</th><th>Saldo inicial</th><th>Cuotas</th>${hayO ? "<th>Otros</th>" : ""}<th>Multas</th><th>Intereses</th><th>Pagos</th><th>Desc. y notas</th><th>Saldo final</th></tr></thead><tbody>` + filas.join("") + filaM("Total del período", { ...tot, fin: D.saldoFin }, !0) + `</tbody></table>`);
     h.push(D.iniDesc === "sin cartera cargada" ? `<p>El saldo al inicio del período se toma en cero: no hay cartera por edades cargada de esa fecha.</p>` : `<p>Saldo anterior tomado de ${cmEsc(D.iniDesc)}.</p>`);
     if (hayO) {
       let O = rpOtros(D, op);
