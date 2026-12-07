@@ -6188,7 +6188,15 @@ var cmMezclar = guardados => {
   let M = new Map(CM_INICIALES.map(c => [c.id, { ...c, inicial: !0 }]));
   /* una copia guardada en la base no tapa un texto más nuevo del código (htmlVer de la comunicación inicial) */
   for (const c of guardados ?? []) if (c && c.id) { let b = M.get(c.id) || {}, x = { ...b, ...c }; if (b.htmlVer && (+c.htmlVer || 0) < b.htmlVer) Object.assign(x, { html: b.html, resumen: b.resumen, asunto: b.asunto, htmlVer: b.htmlVer }); M.set(c.id, x); }
-  return [...M.values()];
+  /* respuestas preparadas en Cartera (RP_PLANTILLAS con «com»): salen en la lista como borrador con el siguiente número y se arman solas con la contabilidad,
+     hasta que se registran (desde Cartera → Respuestas a propietarios quedan con ese mismo número) */
+  let V = [...M.values()];
+  for (const p of RP_PLANTILLAS) {
+    if (!p.com || V.some(c => c.plantilla === p.id)) continue;
+    let anio = +p.com.fecha.slice(0, 4), n = Math.max(0, ...V.filter(c => +c.anio === anio).map(c => +c.consecutivo || 0)) + 1;
+    V.push({ ...p.com, id: `${anio}-${String(n).padStart(3, "0")}`, anio, consecutivo: n, plantilla: p.id, rpVivo: !0, rp: { ...p.op, unidad: p.unidad, plantilla: p.id }, html: RP_HTML_VIVO });
+  }
+  return V;
 };
 /* ---------- Informe de imputación de pagos de una unidad: se llena solo con la plataforma ----------
    Fuentes: Pagos de propietarios (libro auxiliar, colección cartera_mov), cartera por edades (cartera_c/<AAAA-MM>)
@@ -8379,7 +8387,13 @@ function rpPendA(D, fx, estricto) {
 var rpIntDif = (D, usura) => { let B = new Map((D.liq || []).map(x => [x.M, x.base1])); return cmIntCobrados(D.items, usura).filas.filter(x => !x.ini && x.tm != null && B.get(x.mes) != null && Math.abs(B.get(x.mes) * x.tm / 100 - x.cob) > Math.max(100, .02 * Math.abs(x.cob))).map(x => ({ ...x, base: B.get(x.mes), equiv: x.cob / (x.tm / 100) })); };
 /* plantillas de respuesta por unidad: datos de la solicitud que se cargan con un clic (lo contable sale siempre de los registros) */
 var RP_PLANTILLAS = [
-  { unidad: "Apto 518 · T3", etiqueta: "Requerimiento y derecho de petición del 2-oct-2026", op: {
+  { id: "518T3-2026-10-02", unidad: "Apto 518 · T3", etiqueta: "Requerimiento y derecho de petición del 2-oct-2026",
+    com: { fecha: "2026-12-07", tipo: "Respuesta a solicitud", estado: "Borrador", firmaPor: "dairo", orientacion: "landscape",
+      destinatario: "Miguel Fernando Torres Rodríguez y Vanessa Eugenia Cote Villarejo · Apto 518 T3",
+      origen: "Requerimiento y derecho de petición del 2-oct-2026 (solicitudes 16 a 23, 26 a 28, 41, 48 y 49)",
+      asunto: "Estado de cuenta, intereses de mora, multas e imputación de pagos · Apto 518 T3",
+      resumen: "Respuesta de Contabilidad armada con los registros de World Office: estado de cuenta mes a mes desde enero de 2022, imputación de cada pago (art. 42.3 del RPH), intereses de mora con tasa y base, multas, obligaciones pendientes y explicación de los documentos citados (cuentas de cobro 28973 y 29578, recibos de caja 28772 y 28953, estado de cuenta del 18-sep-2026) con conciliación movimiento por movimiento." },
+    op: {
     dirigida: "propietario", trato: "Señores", nombre: "Miguel Fernando Torres Rodríguez y Vanessa Eugenia Cote Villarejo", correo: "vanessacote80@gmail.com",
     desde: "2022-01", firmaPor: "dairo",
     referencia: "Respuesta de Contabilidad a las solicitudes 16 a 23, 26 a 28, 41, 48 y 49 del requerimiento y derecho de petición del 2 de octubre de 2026: estado de cuenta, intereses de mora, multas e imputación de pagos del apartamento 518 de la Torre 3 (identificación interna 3518).",
@@ -8389,6 +8403,16 @@ var RP_PLANTILLAS = [
     resol: { "FV 28973": "Resolución 250-518 de 2026, confirmada por la Resolución 250-518-01 del 18 de julio de 2026" },
     anexos: "auxiliar contable de la unidad (cuentas 1305 y 2805) en Excel" } }
 ];
+var RP_HTML_VIVO = "<p>Esta respuesta se arma con la contabilidad cargada en la plataforma al abrirla o descargarla.</p>";
+var RP_OP_BASE = () => ({ desde: "", hasta: "", dirigida: "propietario", trato: "", resol: {}, firme: {}, excl: {}, otrosTxt: {}, motivoSinInfo: "", motivoSinMov: "", notaPeriodo: "", secciones: RP_SECC.map(s => s[0]), copia: "Administración, Agrupación Reserva del Mar P.H.", anexos: "", referencia: "", intro: "", cierre: "Quedamos atentos a cualquier aclaración adicional.", usura: {}, solic: {}, docs: "", docTxt: {} });
+/* arma una respuesta preparada (rpVivo) con los datos de la plataforma: mismo cálculo y misma carta de Cartera → Respuestas a propietarios */
+async function rpArmarVivo(ses, c, B) {
+  B = B || await cmImpBase(ses);
+  let op = { ...RP_OP_BASE(), fecha: c.fecha, ...(c.rp || {}) };
+  let D = await rpPreparar(ses, B, op, null);
+  if (!D || !D.mensual) return { error: (D?.avisos || []).join(" ") || "No se pudo armar la respuesta con los datos cargados.", avisos: D?.avisos || [] };
+  return { html: rpHtml(D, op, null), avisos: D.avisos || [] };
+}
 /* carta en HTML (mismo formato de Comunicaciones: cmCartaHtml / cmDoc) */
 function rpHtml(D, op, firma) {
   let $ = v => Math.abs(v) < .5 ? "—" : v < 0 ? "(" + cbPesos(-v) + ")" : cbPesos(v), $s = v => Math.abs(v) < .5 ? "$ 0" : $(v), $b = v => `<strong>${$(v)}</strong>`, $bs = v => `<strong>${$s(v)}</strong>`;
@@ -8610,7 +8634,7 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
   let nq = x => String(x ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   let U = [...B.U, ...(local ? cpmModelo(local.L).filter(x => !B.U.some(y => y.unidad === x.unidad)) : [])].filter(x => x.n > 0 || /^Local/.test(x.unidad)).sort((a, b) => cbOrdG(a.torre) - cbOrdG(b.torre) || a.n - b.n);
   let Uf = U.filter(x => !q || nq(x.unidad + " " + x.prop + " " + x.ter).includes(nq(q)));
-  let todos = cmMezclar(com || []), anio = +op.fecha.slice(0, 4), consecutivo = Math.max(0, ...todos.filter(c => +c.anio === anio).map(c => +c.consecutivo || 0)) + 1;
+  let todos = cmMezclar(com || []), anio = +op.fecha.slice(0, 4), consecutivo = (op.plantilla && todos.find(x => x.plantilla === op.plantilla && +x.anio === anio)?.consecutivo) || Math.max(0, ...todos.filter(c => +c.anio === anio).map(c => +c.consecutivo || 0)) + 1;
   let listo = D && D.mensual;
   let anx = [op.anexos, rcs.length ? `copia de ${rcs.length === 1 ? "el recibo de caja" : `los ${rcs.length} recibos de caja`} del período (${rcs.map(a => a.name.replace(/\.pdf$/i, "")).join(", ")})` : ""].filter(Boolean).join("; "), opx = { ...op, anexos: anx };
   let c = listo ? { id: `${anio}-${String(consecutivo).padStart(3, "0")}`, anio, consecutivo, fecha: op.fecha, tipo: "Respuesta a solicitud", destinatario: op.dirigida === "administracion" ? "Administración · Agrupación Reserva del Mar P.H." : op.dirigida === "otro" ? op.otroNombre || "" : `${op.nombre || D.nombre} · ${rpTitU(op.unidad)}`, origen: "Cartera · Respuestas a propietarios", asunto: `Estado de cuenta, imputación de pagos e intereses de mora · ${rpTitU(op.unidad)}`, estado: "Emitido", resumen: op.referencia || "", html: rpHtml(D, opx, null), rp: { ...op, nombre: op.nombre || D.nombre }, firmaPor: op.firmaPor || "", impListo: !0 } : null;
@@ -8638,8 +8662,9 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
   let registrar = async () => {
     setOc("reg");
     try {
-      let L = (await ses.store.list("comunicados")).map(y => y.data).filter(Boolean), T = cmMezclar(L), n = Math.max(0, ...T.filter(x => +x.anio === anio).map(x => +x.consecutivo || 0)) + 1;
-      let x = JSON.parse(JSON.stringify({ ...(await cmFirmar(ses, config, c)), id: `${anio}-${String(n).padStart(3, "0")}`, consecutivo: n, actualizadoEn: new Date().toISOString() })); delete x.impListo; delete x.firmaPor;
+      let L = (await ses.store.list("comunicados")).map(y => y.data).filter(Boolean), T = cmMezclar(L), n = (op.plantilla && T.find(x => x.plantilla === op.plantilla && +x.anio === anio)?.consecutivo) || Math.max(0, ...T.filter(x => +x.anio === anio).map(x => +x.consecutivo || 0)) + 1;
+      let pl = op.plantilla && RP_PLANTILLAS.find(p => p.id === op.plantilla);
+      let x = JSON.parse(JSON.stringify({ ...(pl?.com || {}), ...(await cmFirmar(ses, config, c)), ...(op.plantilla ? { plantilla: op.plantilla, rpVivo: !1 } : {}), id: `${anio}-${String(n).padStart(3, "0")}`, consecutivo: n, actualizadoEn: new Date().toISOString() })); delete x.impListo; delete x.firmaPor;
       await ses.store.set("comunicados/" + x.id, x); setCom([...L, x]); notificar("ok", `Registrada como ${cmNumero(x)} en Comunicaciones emitidas.`);
     } catch (e) { notificar("error", "No se pudo registrar: " + (e?.message ?? e)); }
     setOc(null);
@@ -8669,7 +8694,7 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
         local ? rpH("span", { className: "tenue" }, `Usando ${local.archivo} (${cbFecha(local.desde)} a ${cbFecha(local.hasta)}) · `, rpH("button", { type: "button", className: "btn btn-sm", onClick: () => setLocal(null) }, "Quitar")) :
           rpH("span", { className: "tenue" }, `Pagos de propietarios cargados: ${B.meses.length ? `${cbMesLargo(B.meses[0].mes)} a ${cbMesLargo(B.meses[B.meses.length - 1].mes)}` : "ninguno"}. Para responder desde antes, exporte de World Office el libro auxiliar de la unidad (cuentas 1305 y 2805) desde la fecha pedida y súbalo aquí; no reemplaza lo cargado.`))),
     op.unidad && rpH("section", { className: "panel", style: { marginTop: 12 } },
-      RP_PLANTILLAS.some(p => p.unidad === op.unidad) && rpH("div", { className: "aviso", style: { marginBottom: 10, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" } }, rpH("span", null, "Hay una solicitud preparada para esta unidad:"), RP_PLANTILLAS.filter(p => p.unidad === op.unidad).map((p, i) => rpH("button", { key: i, type: "button", className: "btn btn-sm btn-primario", onClick: () => setOp(o => ({ ...o, ...JSON.parse(JSON.stringify(p.op)) })) }, "Cargar: " + p.etiqueta)), rpH("span", { className: "tenue" }, "Llena destinatario, referencia, solicitudes y documentos citados; las cifras salen de la contabilidad.")),
+      RP_PLANTILLAS.some(p => p.unidad === op.unidad) && rpH("div", { className: "aviso", style: { marginBottom: 10, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" } }, rpH("span", null, "Hay una solicitud preparada para esta unidad:"), RP_PLANTILLAS.filter(p => p.unidad === op.unidad).map((p, i) => rpH("button", { key: i, type: "button", className: "btn btn-sm btn-primario", onClick: () => setOp(o => ({ ...o, ...JSON.parse(JSON.stringify(p.op)), plantilla: p.id })) }, "Cargar: " + p.etiqueta)), rpH("span", { className: "tenue" }, "Llena destinatario, referencia, solicitudes y documentos citados; las cifras salen de la contabilidad.")),
       rpH("div", { className: "fila", style: { gap: 12, flexWrap: "wrap", alignItems: "flex-end" } },
         campo("Dirigida a", rpH("select", { value: op.dirigida, onChange: e => set("dirigida", e.target.value) }, rpH("option", { value: "propietario" }, "Propietario de la unidad"), rpH("option", { value: "administracion" }, "Administración"), rpH("option", { value: "otro" }, "Otro (apoderado, juzgado…)"))),
         campo("Trato", rpH("select", { value: op.trato || (op.dirigida === "propietario" ? D?.trato : "") || "Señores", onChange: e => set("trato", e.target.value) }, ["Señora", "Señor", "Señores", "Doctor", "Doctora"].map(t => rpH("option", { key: t, value: t }, t)))),
@@ -8835,6 +8860,7 @@ function cmDoc(c, entidad) {
 async function cmBajar(c, entidad, ses, notificar, tipo) {
   try { if (c.imp && !c.impListo) c = { ...c, html: (await cmImpArmar(ses, await cmImpBase(ses), c, c.imp)).html };
     if (c.dep && !c.impListo) c = { ...c, html: (await cmDepArmar(ses, c, c.dep)).html };
+    if (c.rpVivo && !c.impListo) { let r = await rpArmarVivo(ses, c); if (!r.html) throw new Error(r.error); c = { ...c, html: r.html }; }
     if (!c.firmaLista) c = { ...(await cmFirmar(ses, entidad, c)), firmaLista: !0 };
     let doc = cmDoc(c, entidad), bytes = tipo === "pdf" ? await en(doc) : await Ls(doc); await BL(ses, `${cmNumero(c)}.${tipo}`, bytes, notificar); }
   catch (e) { console.error(e); notificar("error", "No se pudo generar el archivo: " + (e?.message ?? e)); }
@@ -8847,11 +8873,12 @@ function CmInforme({ c: c0, ses, notificar, entidad, onCerrar, soloLectura, onGu
   Ve.useEffect(() => { if (!dep) return; let vivo = !0; setRes(null); cmDepArmar(ses, c0, dep).then(r => vivo && setRes(r)).catch(e => { console.error(e); vivo && setRes({ error: "No se pudo armar el cuadro: " + (e?.message ?? e) }); }); return () => { vivo = !1; }; }, [JSON.stringify(dep), rec]);
   Ve.useEffect(() => { if (!c0.imp) return; let vivo = !0; setB(null); cmImpBase(ses, rec > 0).then(b => vivo && setB(b)).catch(e => vivo && setRes({ error: "No se pudieron leer los datos: " + (e?.message ?? e) })); return () => { vivo = !1; }; }, [ses, rec]);
   Ve.useEffect(() => { if (!B || !imp) return; let vivo = !0; cmImpArmar(ses, B, c0, imp).then(r => vivo && setRes(r)).catch(e => { console.error(e); vivo && setRes({ error: "No se pudo armar el informe: " + (e?.message ?? e) }); }); return () => { vivo = !1; }; }, [B, JSON.stringify(imp)]);
-  let c1 = c0.imp || c0.dep ? (res?.html ? { ...c0, html: res.html, impListo: !0 } : { ...c0, impListo: !1 }) : c0;
+  Ve.useEffect(() => { if (!c0.rpVivo) return; let vivo = !0; setRes(null); rpArmarVivo(ses, c0).then(r => vivo && setRes(r)).catch(e => { console.error(e); vivo && setRes({ error: "No se pudo armar la respuesta: " + (e?.message ?? e) }); }); return () => { vivo = !1; }; }, [rec]);
+  let c1 = c0.imp || c0.dep || c0.rpVivo ? (res?.html ? { ...c0, html: res.html, impListo: !0 } : { ...c0, impListo: !1 }) : c0;
   let [firmaPor, setFirmaPor] = Ve.useState(c0.firmaPor || ""), [cf, setCf] = Ve.useState(null), [rf, setRf] = Ve.useState(0);
   Ve.useEffect(() => { let vivo = !0; setCf(null); cmFirmar(ses, entidad, { ...c1, firmaPor }).then(x => vivo && setCf({ ...x, firmaLista: !0 })); return () => { vivo = !1; }; }, [c1.html, firmaPor, rf]);
   let c = cf || { ...c1, firmaPor, firmaLista: !1 };
-  let listo = (!(c0.imp || c0.dep) || !!res?.html) && !!cf;
+  let listo = (!(c0.imp || c0.dep || c0.rpVivo) || !!res?.html) && !!cf;
   let bajar = async tipo => { setGen(tipo); await cmBajar(c, entidad, ses, notificar, tipo); setGen(null); };
   return cmH("div", { className: "pantalla" },
     cmH("style", null, CM_ESTILO),
@@ -8865,6 +8892,11 @@ function CmInforme({ c: c0, ses, notificar, entidad, onCerrar, soloLectura, onGu
     !soloLectura && cmH("section", { className: "panel", style: { margin: "12px 0" } }, cmH(CmFirmaSel, { ses, cfg: entidad, valor: firmaPor, soloLectura, notificar, nota: "Como está en la carta", onChange: (v, recarga) => { setFirmaPor(v); recarga && setRf(r => r + 1); onGuardarFirma && !recarga && onGuardarFirma(v); } })),
     imp && cmH(CmImpPanel, { ses, imp, setImp, res, B, soloLectura, cambio, onRecargar: () => setRec(r => r + 1), onGuardar: onGuardarImp && (async () => { try { await onGuardarImp(imp); setCambio(!1); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } }) }),
     dep && cmH(CmDepPanel, { dep, setDep, res, soloLectura, cambio, onRecargar: () => setRec(r => r + 1), onGuardar: onGuardarImp && (async () => { try { await onGuardarImp(dep, "dep"); setCambio(!1); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } }) }),
+    c0.rpVivo && cmH("section", { className: "panel", style: { margin: "12px 0" } },
+      cmH("p", null, cmH("b", null, "Respuesta armada con la contabilidad. "), "Las cifras salen de los pagos de propietarios, la cartera y los libros auxiliares cargados. Para completar las fechas de firmeza de las multas, las aclaraciones de cada documento y adjuntar los recibos de caja, abra ", cmH("b", null, "Cartera → Respuestas a propietarios"), ", elija la unidad y pulse ", cmH("b", null, "Cargar"), "; al registrarla desde allí queda con este mismo número."),
+      !res ? cmH("p", { className: "tenue" }, "Armando la respuesta…") : res.error ? cmH("p", { className: "est est-alerta" }, res.error) : null,
+      res?.avisos?.length > 0 && cmH("ul", { style: { margin: "6px 0 0", paddingLeft: 18 } }, res.avisos.map((a, i) => cmH("li", { key: i, className: "tenue" }, a))),
+      cmH("button", { type: "button", className: "btn btn-sm", style: { marginTop: 8 }, onClick: () => setRec(r => r + 1) }, "Volver a armar")),
     c.cartas && cmCartasPanel({ c, ses, notificar, entidad }),
     cmH("div", { className: "cm-carta", dangerouslySetInnerHTML: { __html: cmCartaHtml(c, entidad) } }));
 }
@@ -8928,12 +8960,12 @@ function CmSeccion({ ses, notificar, soloLectura, entidad }) {
     setOc(null);
   };
   let guardarImp = async (imp, k = "imp") => {
-    let prev = (guardados ?? []).find(y => y.id === ver.id), x = { ...(prev ?? { id: ver.id, anio: ver.anio, consecutivo: ver.consecutivo }), [k]: imp, actualizadoEn: new Date().toISOString() };
+    let prev = (guardados ?? []).find(y => y.id === ver.id), x = { ...(prev ?? (ver.rpVivo ? { ...ver } : { id: ver.id, anio: ver.anio, consecutivo: ver.consecutivo })), [k]: imp, actualizadoEn: new Date().toISOString() }; delete x.inicial;
     await ses.store.set("comunicados/" + x.id, JSON.parse(JSON.stringify(x)));
     setGuardados(v => [...(v ?? []).filter(y => y.id !== x.id), x]); notificar("ok", `Datos del informe guardados en ${cmNumero(ver)}.`);
   };
   let guardarFirma = async firmaPor => {
-    try { let prev = (guardados ?? []).find(y => y.id === ver.id), x = { ...(prev ?? { id: ver.id, anio: ver.anio, consecutivo: ver.consecutivo }), firmaPor, actualizadoEn: new Date().toISOString() };
+    try { let prev = (guardados ?? []).find(y => y.id === ver.id), x = { ...(prev ?? (ver.rpVivo ? { ...ver } : { id: ver.id, anio: ver.anio, consecutivo: ver.consecutivo })), firmaPor, actualizadoEn: new Date().toISOString() }; delete x.inicial;
       await ses.store.set("comunicados/" + x.id, JSON.parse(JSON.stringify(x))); setGuardados(v => [...(v ?? []).filter(y => y.id !== x.id), x]); } catch (e) { notificar("error", "No se pudo guardar la firma elegida: " + (e?.message ?? e)); }
   };
   if (ver) return cmH(CmInforme, { key: ver.id, c: ver, ses, notificar, entidad, soloLectura, onGuardarImp: soloLectura ? null : guardarImp, onGuardarFirma: soloLectura ? null : guardarFirma, onCerrar: () => setVer(null) });
