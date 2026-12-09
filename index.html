@@ -8392,20 +8392,20 @@ var rpIntDif = (D, usura) => { let B = new Map((D.liq || []).map(x => [x.M, x.ba
 /* plantillas de respuesta por unidad: datos de la solicitud que se cargan con un clic (lo contable sale siempre de los registros) */
 var RP_PLANTILLAS = [
   { id: "518T3-2026-10-02", unidad: "Apto 518 · T3", etiqueta: "Requerimiento y derecho de petición del 2-oct-2026",
-    com: { fecha: "2026-12-07", tipo: "Respuesta a solicitud", estado: "Borrador", firmaPor: "dairo", orientacion: "landscape",
+    com: { fecha: "2026-12-09", tipo: "Respuesta a solicitud", estado: "Borrador", firmaPor: "dairo", orientacion: "landscape",
       destinatario: "Miguel Fernando Torres Rodríguez y Vanessa Eugenia Cote Villarejo · Apto 518 T3",
       origen: "Requerimiento y derecho de petición del 2-oct-2026 (solicitudes 16 a 23, 26 a 28, 41, 48 y 49)",
       asunto: "Estado de cuenta, intereses de mora, multas e imputación de pagos · Apto 518 T3",
       resumen: "Respuesta de Contabilidad armada con los registros de World Office: estado de cuenta mes a mes desde enero de 2022, imputación de cada pago (art. 42.3 del RPH), intereses de mora con tasa y base, multas, obligaciones pendientes y explicación de los documentos citados (cuentas de cobro 28973 y 29578, recibos de caja 28772 y 28953, estado de cuenta del 18-sep-2026) con conciliación movimiento por movimiento." },
     op: {
     dirigida: "propietario", trato: "Señores", nombre: "Miguel Fernando Torres Rodríguez y Vanessa Eugenia Cote Villarejo", correo: "vanessacote80@gmail.com",
-    desde: "2022-01", hasta: "2026-10-31", firmaPor: "dairo",
+    desde: "2022-01", hasta: "2026-11-30", firmaPor: "dairo",
     porSolicitud: !0, secciones: ["mes", "imp", "int", "san", "pend", "doc"],
     referencia: "Respuesta a las solicitudes 16 a 23, 26 a 28, 41, 48 y 49 de su escrito del 2 de octubre de 2026 (estado de cuenta, intereses, multas e imputación de pagos del apartamento 518 de la Torre 3).",
     intro: "Damos respuesta a las solicitudes de su escrito del 2 de octubre de 2026 que corresponden a Contabilidad. Cada solicitud se responde con la información de los registros contables de la copropiedad. Las demás solicitudes las responde la Administración.",
     solic: { mes: "16, 17 y 41", imp: "18, 21 y 23", int: "19", san: "20", pend: "22", docRC: "26, 27 y 48", docCC: "28 y 49" },
     docs: "Cuenta de cobro 28973 del 5 de agosto de 2026\nRecibo de caja 28772 del 31 de agosto de 2026\nCuenta de cobro 29578 del 5 de septiembre de 2026\n18/09/2026 estado de cuenta impreso\nRecibo de caja 28953 del 23 de septiembre de 2026",
-    resol: { "FV 28973": "Resolución 250-518 de 2026, confirmada por la Resolución 250-518-01 del 18 de julio de 2026" },
+    sinResol: !0, resol: { "FV 28973": "Resolución 250-518 de 2026, confirmada por la Resolución 250-518-01 del 18 de julio de 2026" },
     anexos: "auxiliar contable de la unidad (cuentas 1305 y 2805) en Excel" } }
 ];
 var RP_HTML_VIVO = "<p>Esta respuesta se arma con la contabilidad cargada en la plataforma al abrirla o descargarla.</p>";
@@ -8678,7 +8678,7 @@ function RpPantalla({ ses, config, notificar, soloLectura }) {
   if (listo) {
     D.sinInfo?.length && !op.motivoSinInfo?.trim() && pend.push(`Explique por qué no hay información de ${rpRangos(D.sinInfo)}.`);
     verAvz && D.sinMov?.length && !op.motivoSinMov?.trim() && pend.push(`Revise los meses sin movimientos (${rpRangos(D.sinMov)}) y, si corresponde, escriba el motivo.`);
-    op.secciones.includes("san") && D.san.filter(it => it.doc && !op.excl?.[it.doc] && !(it.reversado > .5 && it.monto - it.reversado <= .5) && (!(op.resol?.[it.doc] || rpResNota(it)) || !op.firme?.[it.doc])).forEach(it => pend.push(`Multa ${it.doc} (${cbPesos(it.monto)}): falta ${!(op.resol?.[it.doc] || rpResNota(it)) ? "la resolución y " : ""}la fecha en que quedó en firme.`));
+    op.secciones.includes("san") && !op.sinResol && D.san.filter(it => it.doc && !op.excl?.[it.doc] && !(it.reversado > .5 && it.monto - it.reversado <= .5) && (!(op.resol?.[it.doc] || rpResNota(it)) || !op.firme?.[it.doc])).forEach(it => pend.push(`Multa ${it.doc} (${cbPesos(it.monto)}): falta ${!(op.resol?.[it.doc] || rpResNota(it)) ? "la resolución y " : ""}la fecha en que quedó en firme.`));
     rpOtros(D, op).filter(o => !o.txt).forEach(o => pend.push(`«Otros» de ${cbMesLargo(o.it.mes)} (${cbPesos(o.it.monto)}, ${o.it.doc}): escriba qué concepto es.`));
     rcPer.length && !rcs.length && pend.push(`Adjunte los recibos de caja del período en PDF (${rcPer.length}: ${rcPer.join(", ")}).`);
     op.firmaPor !== "dairo" && pend.push("La respuesta debe ir firmada por contador público con tarjeta profesional: elija a Dairo Ortega Palomino en «Firma».");
