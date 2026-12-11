@@ -1702,7 +1702,7 @@ function ppPolDoc(M, base, cfg, config) {
     sec("pol_p9", "Punto 9", "PUNTO 9. AUTORIZACIÓN AL CONSEJO DE ADMINISTRACIÓN", "", [P(X.p9)]),
     { ...sec("pol_uni", "Por unidad", "ANEXO. LO QUE PAGARÍA CADA UNIDAD DE ENERO A MARZO", `Falta por cubrir ${ppP(R.faltA)}, repartido por coeficiente`, [
       T([col("UNIDAD", 30, "left"), col("COEF. %", 10), col("OPCIÓN 1", 12), col(`OPCIÓN 2\nAL MES (${R.mRA})`, 16), col("OPCIÓN 2\nTOTAL", 16), col("OPCIÓN 3\nENERO", 16)],
-        F.unidadesA.map(u => ({ estilo: "detalle", celdas: [or(u.u), or(String(u.c).replace(".", ",")), or("-"), er(u.o2m), er(u.o2t), er(u.o3)] })).concat([{ estilo: "totalDoble", celdas: [or(`Total (${F.unidadesA.length} unidades)`), or(F.totU.c), or("-"), er(F.totU.o2m), er(F.totU.o2t), er(F.totU.o3)] }])), V("Opción 2: la cuota mensual está redondeada al peso; la última cuota de cada unidad ajusta la diferencia para que pague exactamente el total.")]), paginaNueva: !0 }];
+        F.unidadesA.map(u => ({ estilo: "detalle", celdas: [or(u.u), or(String(u.c).replace(".", ",")), or("-"), er(u.o2m), er(u.o2t), er(u.o3)] })).concat([{ estilo: "totalDoble", celdas: [or(`Total (${F.unidadesA.length} unidades)`), or(F.totU.c), or("-"), er(F.totU.o2m), er(F.totU.o2t), er(F.totU.o3)] }]))]), paginaNueva: !0 }];
   return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, secciones: secc, leyendas: [] };
 }
 /* cálculo del peso de la temporada alta (dic-2025 a nov-2026): manillas azules por mes (informes «Ventas por producto» de WO)
@@ -2248,7 +2248,7 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
       ppTab(h, [[["Concepto"], ["Opción 1. Fondo"], ["Opción 2. Préstamo del fondo"], ["Opción 3. Cuota extraordinaria"]]], F.compA),
       h("details", { className: "pp-dest-nota", style: { margin: "10px 0" } }, h("summary", { style: { cursor: "pointer", fontWeight: 700 } }, `Ver lo que pagaría cada unidad (${F.unidadesA.length} unidades)`),
         ppTab(h, [[["Unidad"], ["Coef. %"], ["Opción 1"], [`Opción 2: al mes (${R.mRA} meses)`], ["Opción 2: total"], ["Opción 3: enero"]]],
-          F.unidadesA.map(u => ({ t: u.u, c: [String(u.c).replace(".", ","), 0, u.o2m, u.o2t, u.o3] })).concat([{ t: `Total (${F.unidadesA.length} unidades)`, c: [F.totU.c, 0, F.totU.o2m, F.totU.o2t, F.totU.o3], r: 1 }])), h("p", { className: "tenue" }, "Opción 2: la cuota mensual está redondeada al peso; la última cuota de cada unidad ajusta la diferencia para que pague exactamente el total.")),
+          F.unidadesA.map(u => ({ t: u.u, c: [String(u.c).replace(".", ","), 0, u.o2m, u.o2t, u.o3] })).concat([{ t: `Total (${F.unidadesA.length} unidades)`, c: [F.totU.c, 0, F.totU.o2m, F.totU.o2t, F.totU.o3], r: 1 }]))),
       h("ul", null, X.notasA.map((t, i) => h("li", { key: i }, t))),
       h("h3", null, "Punto 9. Autorización al Consejo de Administración"),
       h("p", null, X.p9),
