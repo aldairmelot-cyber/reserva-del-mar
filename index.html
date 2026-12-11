@@ -1135,7 +1135,7 @@ function ppPyg(M, base) {
     { t: "Menos: descuento por pronto pago", v: col(de, o => o.desc) },
     { t: "Control de acceso, manillas (base sin IVA)", v: col(ma, o => o.man27) },
     ...(M.unid26 ? [{ t: "Manillas que se espera vender (unidades)", sub: 1, nota: `Proyección 2026: ${Math.round(M.unid26).toLocaleString("es-CO")} manillas${+M.cfg.crec ? `, más ${String(M.cfg.crec).replace(".", ",")} % de crecimiento de visitantes` : ""}. Es la misma cantidad en las tres opciones: el cambio de precio no se supone que cambie el número de visitantes`, v: col(null, o => o.unid27), f: "n" }] : []),
-    { t: tras ? "Otros ingresos ordinarios (sin explotación de bienes comunes)" : "Otros ingresos ordinarios (concesiones, rendimientos, sanciones y reintegros)", v: col(ot, o => M.O - M.ET) },
+    { t: tras ? "Otros ingresos ordinarios (sin explotación de bienes comunes)" : "Otros ingresos ordinarios (concesiones, intereses de mora, sanciones y reintegros)", v: col(ot, o => M.O - M.ET) },
     { t: tras ? "Total ingresos ordinarios" : "Total ingresos", v: col(ing26, o => ingOrd(o)), s: 1 },
     { t: "GASTOS", h: 1 },
     ...M.grupos.map(g => ({ t: ppxCap(g.n), v: col(g[R.k] || 0, o => g.v27o?.[o.i] ?? g.v27) })),
@@ -1581,7 +1581,7 @@ function ppDoc(M, base, config) {
   let dM = M.man.proy - M.man.p26;
   secc.push(sec("pp_26", "Cómo va 2026", "2. PUNTO DE PARTIDA: CÓMO VA 2026", `Presupuesto 2026 frente a la ejecución real de enero a ${ultMes}`, [
     P(`El presupuesto 2027 no parte solo del presupuesto aprobado 2026: también tiene en cuenta lo que realmente se está ejecutando (enero a ${ultMes} de 2026, llevado a doce meses).`),
-    T([col("CONCEPTO", 34, "left"), col("PRESUPUESTO 2026", 22), col("PROYECCIÓN AL CIERRE 2026", 22), col("DIFERENCIA", 22)], [
+    T([col("CONCEPTO", 34, "left"), col("PRESUPUESTO\n2026", 22), col("PROYECCIÓN AL\nCIERRE 2026", 22), col("DIFERENCIA", 22)], [
       det(["Gastos de funcionamiento", M.G26, M.G26p, M.G26p - M.G26]),
       det(["Ingresos por manillas (sin IVA)", M.man.p26, M.man.proy, dM])]),
     dM < 0 ? K(`Las manillas cerrarían 2026 con ${ppP(-dM)} menos de lo presupuestado (${ps(M.man.proy / M.man.p26 - 1)}). Por eso el ingreso por manillas de 2027 se calcula sobre la venta real proyectada y no sobre el presupuesto 2026, para no repetir el faltante.`) : P("El ingreso por manillas de 2027 se calcula sobre la venta real proyectada al cierre de 2026.")]));
@@ -1594,8 +1594,8 @@ function ppDoc(M, base, config) {
     filasG.push({ estilo: "grupo", celdas: [or(`${g.g} · ${ppxCap(g.n)}`), ...Array(5).fill(or(""))] });
     for (const x of g.filas) {
       let A = x.dest ? { fondo: "ambar", bold: !0 } : {};
-      filasG.push({ estilo: "detalle", celdas: [or(sinItem(x.n) + (x.dest ? " ▲" : ""), A), er(x.p26, A), or(x.fuera ? "No se incluye" : x.b === "val" ? "Valor fijo" : PP_CRIT[x.crit], A), or(x.fuera ? "" : x.b === "val" ? (x.p26 ? ppSig(x.v27 / x.p26 - 1) : "") : ppPct(x.pct, 2), A), er(x.v27, A), er(x.v27 / 12, A)] });
-      if (x.dest && ppDestTxt(x)) filasG.push({ estilo: "italica", indent: !0, celdas: [or("▲ " + ppDestTxt(x), { italic: !0, fondo: "ambar" }), ...Array(5).fill(or("", { fondo: "ambar" }))] });
+      filasG.push({ estilo: "detalle", celdas: [or(sinItem(x.n) + (x.dest ? " (*)" : ""), A), er(x.p26, A), or(x.fuera ? "No se incluye" : x.b === "val" ? "Valor fijo" : PP_CRIT[x.crit], A), or(x.fuera ? "" : x.b === "val" ? (x.p26 ? ppSig(x.v27 / x.p26 - 1) : "") : ppPct(x.pct, 2), A), er(x.v27, A), er(x.v27 / 12, A)] });
+      if (x.dest && ppDestTxt(x)) filasG.push({ estilo: "italica", indent: !0, celdas: [or("(*) " + ppDestTxt(x), { italic: !0 }), ...Array(5).fill(or(""))] });
     }
     filasG.push({ estilo: "subtotal", celdas: [or("Total " + g.n.toLowerCase()), er(g.p26), or(""), or(g.p26 ? ppSig(g.v27 / g.p26 - 1) : ""), er(g.v27), er(g.v27 / 12)] });
   }
@@ -1608,7 +1608,7 @@ function ppDoc(M, base, config) {
       tot(["Total gastos de funcionamiento", M.G26, M.G26p, M.G, M.G / 12, ps(M.G / M.G26 - 1)])]),
     K(`¿Por qué suben ${ppPct(M.G / M.G26 - 1)}? Los gastos aumentan ${ppP(inc)}. ${gr.slice(0, 2).filter(g => g.d > 0).map(g => `El ${pc(g.d / inc)} de ese aumento corresponde a ${g.n.toLowerCase()} (${ppP(g.p26)} a ${ppP(g.v27)})`).join(". ")}.${sinDest != null ? ` Sin ${dest.length === 1 ? "el rubro destacado" : "los rubros destacados"} (${dest.map(x => sinItem(x.n).toLowerCase()).join(", ")}), los gastos subirían ${pc(sinDest)}.` : ""}`),
     H("Detalle por rubro"),
-    P("Los rubros resaltados (▲) tienen un incremento destacado; la explicación va debajo de cada uno."),
+    P("Los rubros resaltados (*) tienen un incremento destacado; la explicación va debajo de cada uno."),
     T([col("RUBRO", 38, "left"), col("PPTO 2026", 13), col("CRITERIO", 14, "left"), col("% INCR.", 8), col("PPTO 2027", 14), col("2027\nAL MES", 13)], filasG)]));
 
   /* 4. ingresos y su composición */
@@ -1686,7 +1686,7 @@ function ppDoc(M, base, config) {
     K(`Cuota de cada unidad = total a facturar × coeficiente. Opción 1: ${ppP(o1.mes)} × ${cS} % = ${ppP(apto(o1))} al mes. Hoy paga ${ppP(a26)}, es decir ${ppP(apto(o1) - a26)} más al mes.`),
     T(cO, [det(["Cuota al mes", a26, ...M.ops.map(apto)]), det(["Paga de más al mes", "—", ...M.ops.map(o => apto(o) - a26)])]),
     H("Resumen mensual de facturación, ingresos y gastos"),
-    T(cO, ppResumen(M, base).map(f => fila(f, f.h ? [0, ...M.ops] : f.v)))]));
+    T(cO, (() => { let F = ppResumen(M, base), k = F.findIndex(f => /^TARIFA DE CONTROL/.test(f.t)), j = F.findIndex(f => /^UNIDAD DE REFERENCIA/.test(f.t)); if (k >= 0 && j > k) F.splice(k, j - k); return F; })().map(f => fila(f, f.h ? [0, ...M.ops] : f.v)))]));
 
   /* 7. explotación de bienes comunes */
   let XC = ppExpComp(M, base), A = XC.A, B = XC.B;
