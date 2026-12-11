@@ -1607,7 +1607,7 @@ function ppPolFilas(M, R) {
     { t: `Unidad con el mayor coeficiente (${String(R.cMax).replace(".", ",")} %): total`, c: [0, R.porU(R.falt, R.cMax), R.porU(R.reintFac * P.mReint, R.cMax)] },
     { t: `Fondo de imprevistos al final (hoy ${ppP(P.fondo)})`, c: [P.fondo - R.presta, P.fondo, P.fondo], r: 1 }];
   let mesesA = [...R.A.map(r => ({ t: r.mes, c: [r.pago, r.cub, r.falta] })), { t: `Total ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}`, c: [R.pagoA, R.cubA, R.faltA], r: 1 }];
-  let cS2 = String(R.c).replace(".", ",");
+  let cS2 = String(R.c).replace(".", ","), nomA = ["Opción 1. Fondo de imprevistos", "Opción 2. Préstamo del fondo", "Opción 3. Cuota extraordinaria en enero"];
   let opsA = [
     { t: "Sale del fondo de imprevistos", c: [R.faltA, R.faltA, 0] },
     { t: "Se devuelve al fondo", c: [0, R.faltA, 0] },
@@ -1619,7 +1619,10 @@ function ppPolFilas(M, R) {
   /* lo que pagaría cada unidad en cada opción */
   let nomU = k => { let m = k.match(/^(\d+[A-Z]?) T(\d)$/); return m ? `Apto ${m[1]} · Torre ${m[2]}` : bdEtq(k); };
   let unidadesA = [...(R.uni ?? [])].sort((a, b) => ppOrdK(a[0], b[0])).map(([k, c]) => ({ u: nomU(k), c, o2t: R.porU(R.prA, c), o2m: R.porU(R.prA / R.mRA, c), o3: R.porU(R.faltA, c) }));
-  return { cuadro, ops, X, mesesA, opsA, unidadesA };
+  /* cada opción por separado: sus propias filas (sin columnas vacías de las otras) */
+  let porOpA = nomA.map((n, i) => ({ n, txt: X.opA[i], filas: opsA.map(f => ({ ...f, c: [f.c[i]] })) }));
+  let compA = opsA.filter(f => f.f !== "txt");
+  return { cuadro, ops, X, mesesA, opsA, porOpA, compA, unidadesA };
 }
 /* PDF para la Asamblea extraordinaria: misma estructura del PDF del presupuesto (secciones numeradas en panel) */
 function ppPolDoc(M, base, cfg, config) {
@@ -1644,8 +1647,9 @@ function ppPolDoc(M, base, cfg, config) {
       T([col("MES", 34, "left"), col("PAGO A LA\nASEGURADORA", 22), col("YA\nCUBIERTO", 22), col("FALTA POR\nCUBRIR", 22)], F.mesesA.map(fil)),
       K(`Falta por cubrir de ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}: ${ppP(R.faltA)}.`),
       H("2.1 Cómo se cubre: 3 opciones"),
-      T(cOpsA, F.opsA.map(f => f.f === "txt" ? { estilo: "detalle", celdas: [or(f.t), ...f.c.map(v => or(v))] } : fil(f))),
-      V("Opción 1. Fondo de imprevistos: " + X.opA[0]), V("Opción 2. Préstamo del fondo: " + X.opA[1]), V("Opción 3. Cuota extraordinaria en enero: " + X.opA[2]),
+      ...F.porOpA.flatMap(o => [H(o.n), P(o.txt.charAt(0).toUpperCase() + o.txt.slice(1)), T([col("CONCEPTO", 64, "left"), col("VALOR", 36)], o.filas.map(f => f.f === "txt" ? { estilo: "detalle", celdas: [or(f.t), or(f.c[0])] } : fil(f)))]),
+      H("2.2 Comparativo de las 3 opciones"),
+      T(cOpsA, F.compA.map(fil)),
       ...X.notasA.map(V)]),
     sec("pol_ani", "Año completo", "3. AÑO COMPLETO: OPCIONES DE FINANCIACIÓN DEL MAYOR VALOR", `Valor a recaudar ${ppP(R.falt)}`, [
       H("3.1 Las 3 opciones de financiación"),
@@ -2185,8 +2189,12 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
       ppTab(h, [[["Mes"], ["Pago a la aseguradora"], ["Ya cubierto"], ["Falta por cubrir"]]], F.mesesA),
       h("div", { className: "aviso aviso-info" }, h("b", null, `Falta por cubrir de ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}: ${ppP(R.faltA)}`), ` · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.faltA, R.c))}`),
       h("h4", null, "Cómo se cubre: 3 opciones"),
-      ppTab(h, [[["Concepto"], ["1. Fondo de imprevistos"], ["2. Préstamo del fondo"], ["3. Cuota extraordinaria en enero"]]], F.opsA),
-      h("ul", null, h("li", null, h("b", null, "Opción 1. Fondo de imprevistos: "), X.opA[0]), h("li", null, h("b", null, "Opción 2. Préstamo del fondo: "), X.opA[1]), h("li", null, h("b", null, "Opción 3. Cuota extraordinaria en enero: "), X.opA[2])),
+      ...F.porOpA.map((o, i) => h("div", { key: i, style: { border: "1px solid #e2d6c2", borderRadius: 8, padding: "10px 14px", margin: "10px 0", background: "#fff" } },
+        h("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 4 } }, o.n),
+        h("p", { style: { margin: "0 0 6px" } }, o.txt.charAt(0).toUpperCase() + o.txt.slice(1)),
+        ppTab(h, [[["Concepto"], ["Valor"]]], o.filas))),
+      h("h4", null, "Comparativo de las 3 opciones"),
+      ppTab(h, [[["Concepto"], ["1. Fondo"], ["2. Préstamo del fondo"], ["3. Cuota extraordinaria"]]], F.compA),
       h("details", { className: "pp-dest-nota", style: { margin: "10px 0" } }, h("summary", { style: { cursor: "pointer", fontWeight: 700 } }, `Ver lo que pagaría cada unidad (${F.unidadesA.length} unidades)`),
         ppTab(h, [[["Unidad"], ["Coef. %"], ["1. Fondo"], [`2. Préstamo al mes (${R.mRA} meses)`], ["2. Préstamo total"], ["3. Cuota extraordinaria en enero"]]],
           F.unidadesA.map(u => ({ t: u.u, c: [String(u.c).replace(".", ","), 0, u.o2m, u.o2t, u.o3] })))),
