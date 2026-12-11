@@ -1597,26 +1597,36 @@ function ppPolFilas(M, R) {
     { t: "Riesgo principal", c: ["Deja menos reserva para emergencias y deducibles", "Necesita un puente para pagar en enero; genera cartera", "Sube la cuota ordinaria mientras se reintegra"], f: "txt" }];
   return { poliza, falt, ops };
 }
-/* PDF para la Asamblea extraordinaria, con el mismo estilo de panel */
+/* PDF para la Asamblea extraordinaria: misma estructura del PDF del presupuesto (secciones numeradas en panel) */
 function ppPolDoc(M, base, cfg, config) {
-  let C = config ?? {}, R = ppPol(M, base, cfg), X = ppPolTexto(M, R), F = ppPolFilas(M, R);
+  let C = config ?? {}, R = ppPol(M, base, cfg), X = ppPolTexto(M, R), F = ppPolFilas(M, R), Pp = R.P;
   let col = (t, a, al = "right") => ({ titulo: t, ancho: a, alin: al });
   let cel = (v, f) => v == null ? or("—") : typeof v === "string" ? or(v) : f === "txt" ? or(String(v)) : er(v);
   let fil = f => ({ estilo: f.r ? "totalDoble" : f.s ? "subtotal" : "detalle", celdas: [or(f.t), ...f.c.map(v => cel(v, f.f))] });
   let P = t => ({ tipo: "parrafo", estilo: "normal", texto: t }), H = t => ({ tipo: "parrafo", estilo: "h3", texto: t }), K = t => ({ tipo: "parrafo", estilo: "clave", texto: t }), V = t => ({ tipo: "parrafo", estilo: "vineta", texto: t });
   let T = (cols, filas) => ({ tipo: "tabla", cabecera: !0, columnas: cols, filas });
-  let sec = { id: "pol", nombre: "Póliza 2027", titulo: "PÓLIZA DE SEGUROS 2027: FINANCIACIÓN DE ENERO A MARZO", subtitulos: ["Asamblea General Extraordinaria", "Seguro de bienes comunes contra incendio y terremoto (Ley 675 de 2001, art. 15)"], orientacion: "portrait", panel: !0, bloques: [
-    H("1. Por qué cambia la póliza"), P(X.intro),
-    T([col("CONCEPTO", 52, "left"), col("AL AÑO", 24), col("AL MES", 24)], F.poliza.map(fil)),
-    H("2. El faltante de enero a marzo"), P(X.problema),
-    T([col("CONCEPTO", 70, "left"), col("VALOR", 30)], F.falt.map(fil)),
-    K(`Faltante a financiar: ${ppP(R.falt)}.`),
-    H("3. Opciones de financiación"),
-    P("Opción 1. Fondo de imprevistos. " + X.op1), P("Opción 2. Cuota extraordinaria. " + X.op2), P("Opción 3. Préstamo del fondo. " + X.op3),
-    T([col("CONCEPTO", 31, "left"), col("1. FONDO DE\nIMPREVISTOS", 23, "left"), col("2. CUOTA\nEXTRAORDINARIA", 23, "left"), col("3. PRÉSTAMO\nDEL FONDO", 23, "left")], F.ops.map(f => ({ ...fil(f), celdas: [or(f.t), ...f.c.map(v => typeof v === "number" ? or(v ? pe(Math.round(v)) : "-") : or(v))] }))),
-    H("4. Consideraciones"), ...X.consid.map(V),
-    H("5. Proposiciones para votación"), ...X.prop.map(V)] };
-  return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, secciones: [sec], leyendas: [] };
+  let sub = t => ["Póliza de seguros 2027", t].filter(Boolean);
+  let sec = (id, nombre, titulo, st, bloques) => ({ id, nombre, titulo, subtitulos: sub(st), orientacion: "portrait", panel: !0, bloques });
+  let cOps = [col("CONCEPTO", 40, "left"), col("1. FONDO DE\nIMPREVISTOS", 20), col("2. CUOTA\nEXTRAORDINARIA", 20), col("3. PRÉSTAMO\nDEL FONDO", 20)];
+  let num = F.ops.filter(f => f.f !== "txt");
+  let secc = [
+    sec("pol_res", "Resumen", "1. RESUMEN PARA LA ASAMBLEA", "Financiación de enero a marzo", [
+      P(`La nueva póliza de seguros rige desde el 1 de enero de 2027, pero la Asamblea se reúne en marzo. Hasta entonces el presupuesto vigente cubre solo una parte del costo de la póliza. La Asamblea debe decidir cómo se financia la diferencia de esos meses.`),
+      K(`Póliza nueva: ${ppP(R.nueva)} al año (${R.ant ? ppSig(R.nueva / R.ant - 1) : ""} frente a la vigente) · Faltante de enero a marzo: ${ppP(R.falt)} · Fondo de imprevistos: ${ppP(Pp.fondo)} (${Pp.fondoCorte}).`),
+      H("Las 3 opciones de financiación"),
+      T(cOps, num.map(fil)),
+      V("Opción 1. Fondo de imprevistos: " + X.op1), V("Opción 2. Cuota extraordinaria: " + X.op2), V("Opción 3. Préstamo del fondo: " + X.op3),
+      H("Qué decide la Asamblea"), ...X.prop.map(V)]),
+    sec("pol_pol", "La póliza", "2. LA PÓLIZA: POR QUÉ CAMBIA", "Seguro de bienes comunes contra incendio y terremoto (Ley 675 de 2001, art. 15)", [
+      P(X.intro),
+      T([col("CONCEPTO", 52, "left"), col("AL AÑO", 24), col("AL MES", 24)], F.poliza.map(fil)),
+      ...(R.x.porque ? [P(R.x.porque)] : [])]),
+    sec("pol_fal", "Faltante", "3. EL FALTANTE DE ENERO A MARZO", "Lo que no alcanza a cubrir el presupuesto vigente", [
+      P(X.problema),
+      T([col("CONCEPTO", 70, "left"), col("VALOR", 30)], F.falt.map(fil)),
+      K(`Faltante a financiar: ${ppP(R.falt)}. Apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.falt, R.c))}.`)]),
+    sec("pol_con", "Consideraciones", "4. CONSIDERACIONES", "", X.consid.map(V))];
+  return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, secciones: secc, leyendas: [] };
 }
 /* cálculo del peso de la temporada alta (dic-2025 a nov-2026): manillas azules por mes (informes «Ventas por producto» de WO)
    y parte de cada mes en fechas de temporada alta según las ventas diarias de 2024 */
@@ -2144,14 +2154,12 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
         h("tr", null, h("td", null, "Meses sin presupuesto nuevo (hasta la Asamblea)"), h("td", { className: "a-right" }, num(R.P.meses, v => setP("meses", v), 70, 1))))),
       ppTab(h, [[["Concepto"], ["Valor"]]], F.falt),
       h("h3", null, "3. Opciones de financiación"),
-      h("p", null, h("b", null, "Opción 1. Fondo de imprevistos. "), X.op1),
-      h("p", null, h("b", null, "Opción 2. Cuota extraordinaria. "), X.op2),
-      h("p", null, h("b", null, "Opción 3. Préstamo del fondo. "), X.op3),
+      h("ul", null, h("li", null, h("b", null, "Opción 1. Fondo de imprevistos: "), X.op1), h("li", null, h("b", null, "Opción 2. Cuota extraordinaria: "), X.op2), h("li", null, h("b", null, "Opción 3. Préstamo del fondo: "), X.op3)),
       h("table", { className: "t-datos" }, h("tbody", null,
         h("tr", null, h("td", null, "Saldo del fondo de imprevistos ($)", h("div", { className: "tenue" }, `Inversión del fondo al ${R.P.fondoCorte} (Auditoría del fondo)`)), h("td", { className: "a-right" }, num(R.P.fondo, v => setP("fondo", v), 140, 1))),
         h("tr", null, h("td", null, "Cuotas de la cuota extraordinaria (opción 2)"), h("td", { className: "a-right" }, num(R.P.nExt, v => setP("nExt", Math.max(1, v || 1)), 70, 1))),
         h("tr", null, h("td", null, "Meses de reintegro al fondo (opción 3)", h("div", { className: "tenue" }, "De abril a diciembre son 9 meses. Se suma a la cuota ordinaria, con el efecto del descuento por pronto pago.")), h("td", { className: "a-right" }, num(R.P.mReint, v => setP("mReint", Math.max(1, v || 1)), 70, 1))))),
-      ppTab(h, [[["Concepto"], ["1. Fondo de imprevistos"], ["2. Cuota extraordinaria"], ["3. Préstamo del fondo"]]], F.ops.map(f => f.f === "txt" ? { ...f, cc: ["a-left", "a-left", "a-left"] } : f)),
+      ppTab(h, [[["Concepto"], ["1. Fondo de imprevistos"], ["2. Cuota extraordinaria"], ["3. Préstamo del fondo"]]], F.ops.filter(f => f.f !== "txt")),
       h("h3", null, "4. Consideraciones"), h("ul", null, X.consid.map((t, i) => h("li", { key: i }, t))),
       h("h3", null, "5. Proposiciones para votación"), h("ul", null, X.prop.map((t, i) => h("li", { key: i }, t))));
   }
