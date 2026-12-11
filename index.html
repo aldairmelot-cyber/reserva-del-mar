@@ -1625,7 +1625,7 @@ function ppPolFilas(M, R) {
     { t: "Cuándo pagan", c: ["No pagan", `${R.mRA} cuotas mensuales, además de la cuota ordinaria 2027`, "En enero, un solo pago, además de la cuota de enero"], f: "txt" },
     { t: `Apartamento con coeficiente ${cS2} %: total`, c: [0, R.porU(R.prA, R.c), R.porU(R.faltA, R.c)] },
     { t: `Apartamento con coeficiente ${cS2} %: valor adicional a su cuota, por mes`, c: [0, R.porU(R.prA / R.mRA, R.c), R.porU(R.faltA, R.c)], s: 1 },
-    { t: `Fondo de imprevistos al final (hoy ${ppP(P.fondo)})`, c: [P.fondo - R.faltA, P.fondo, P.fondo], r: 1 }];
+    { t: `Fondo de imprevistos al final (hoy ${ppP(P.fondo)})`, c: [P.fondo - R.faltA, P.fondo, P.fondo], r: 1, ff: 1 }];
   /* lo que pagaría cada unidad en cada opción */
   let nomU = k => { let m = k.match(/^(\d+[A-Z]?) T(\d)$/); return m ? `Apto ${m[1]} · Torre ${m[2]}` : bdEtq(k); };
   let unidadesA = [...(R.uni ?? [])].sort((a, b) => ppOrdK(a[0], b[0])).map(([k, c]) => ({ u: nomU(k), c, o2t: R.porU(R.prA, c), o2m: R.porU(R.prA / R.mRA, c), o3: R.porU(R.faltA, c) }));
@@ -1636,7 +1636,7 @@ function ppPolFilas(M, R) {
     "Quién lo autoriza: la Asamblea, que autoriza al administrador las erogaciones con cargo al fondo (Ley 675, arts. 35 y 38 num. 11). Basta mayoría simple; no es una decisión del art. 46.",
     `Alcanza: el fondo tiene ${ppP(P.fondo)} y el faltante es ${ppP(R.faltA)}; después del pago quedan ${ppP(P.fondo - R.faltA)} (${ppPct((P.fondo - R.faltA) / P.fondo, 0)} del saldo).`];
   let sustA = [sustFondo, [...sustFondo, "La reposición: la Asamblea puede aumentar el fondo con los recursos que considere pertinentes (Ley 675, arts. 35 y 38 num. 4); por eso puede aprobar que los propietarios lo repongan en cuotas."], []];
-  let porOpA = nomA.map((n, i) => ({ n, txt: X.opA[i], sust: sustA[i], filas: opsA.map(f => ({ ...f, c: [f.c[i]] })) }));
+  let porOpA = nomA.map((n, i) => ({ n, txt: X.opA[i], sust: sustA[i], filas: opsA.filter(f => !(f.ff && i > 0)).map(f => ({ ...f, c: [f.c[i]] })) }));
   let compA = opsA.filter(f => f.f !== "txt");
   /* 3. la póliza dentro del presupuesto 2027: cómo se paga en el año y cuánto pesa en la cuota */
   let nAb = 12 - R.nA, pagAb = R.nueva - R.pagoA, d = M.descPct || 0, fP = +M.cfg.fondoPct || 0;
