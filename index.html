@@ -1621,7 +1621,13 @@ function ppPolFilas(M, R) {
   let nomU = k => { let m = k.match(/^(\d+[A-Z]?) T(\d)$/); return m ? `Apto ${m[1]} · Torre ${m[2]}` : bdEtq(k); };
   let unidadesA = [...(R.uni ?? [])].sort((a, b) => ppOrdK(a[0], b[0])).map(([k, c]) => ({ u: nomU(k), c, o2t: R.porU(R.prA, c), o2m: R.porU(R.prA / R.mRA, c), o3: R.porU(R.faltA, c) }));
   /* cada opción por separado: sus propias filas (sin columnas vacías de las otras) */
-  let porOpA = nomA.map((n, i) => ({ n, txt: X.opA[i], filas: opsA.map(f => ({ ...f, c: [f.c[i]] })) }));
+  /* sustento legal del uso del fondo (opciones 1 y 2) */
+  let sustFondo = [
+    "Para qué es el fondo: el reglamento lo destina a gastos imprevistos y a suplir el déficit presupuestal anual ordinario (art. 78). Este faltante es un déficit del presupuesto vigente: la póliza, que es obligatoria (Ley 675, art. 15), cuesta más de lo presupuestado.",
+    "Quién lo autoriza: la Asamblea, que autoriza al administrador las erogaciones con cargo al fondo (Ley 675, arts. 35 y 38 num. 11). Basta mayoría simple; no es una decisión del art. 46.",
+    `Alcanza: el fondo tiene ${ppP(P.fondo)} y el faltante es ${ppP(R.faltA)}; después del pago quedan ${ppP(P.fondo - R.faltA)} (${ppPct((P.fondo - R.faltA) / P.fondo, 0)} del saldo).`];
+  let sustA = [sustFondo, [...sustFondo, "La reposición: la Asamblea puede aumentar el fondo con los recursos que considere pertinentes (Ley 675, arts. 35 y 38 num. 4); por eso puede aprobar que los propietarios lo repongan en cuotas."], []];
+  let porOpA = nomA.map((n, i) => ({ n, txt: X.opA[i], sust: sustA[i], filas: opsA.map(f => ({ ...f, c: [f.c[i]] })) }));
   let compA = opsA.filter(f => f.f !== "txt");
   return { cuadro, ops, X, mesesA, opsA, porOpA, compA, unidadesA };
 }
@@ -1648,7 +1654,7 @@ function ppPolDoc(M, base, cfg, config) {
       T([col("MES", 34, "left"), col("PAGO A LA\nASEGURADORA", 22), col("YA\nCUBIERTO", 22), col("FALTA POR\nCUBRIR", 22)], F.mesesA.map(fil)),
       K(`Falta por cubrir de ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}: ${ppP(R.faltA)}.`),
       H("2.1 Cómo se cubre: 3 opciones"),
-      ...F.porOpA.flatMap(o => [H(o.n), P(o.txt.charAt(0).toUpperCase() + o.txt.slice(1)), T([col("CONCEPTO", 64, "left"), col("VALOR", 36)], o.filas.map(f => f.f === "txt" ? { estilo: "detalle", celdas: [or(f.t), or(f.c[0])] } : fil(f)))]),
+      ...F.porOpA.flatMap(o => [H(o.n), P(o.txt.charAt(0).toUpperCase() + o.txt.slice(1)), ...(o.sust.length ? [K("Sustento: por qué se pueden usar los recursos del fondo"), ...o.sust.map(V)] : []), T([col("CONCEPTO", 64, "left"), col("VALOR", 36)], o.filas.map(f => f.f === "txt" ? { estilo: "detalle", celdas: [or(f.t), or(f.c[0])] } : fil(f)))]),
       H("2.2 Comparativo de las 3 opciones"),
       T(cOpsA, F.compA.map(fil)),
       ...X.notasA.map(V)]),
@@ -2193,6 +2199,7 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
       ...F.porOpA.map((o, i) => h("div", { key: i, style: { border: "1px solid #e2d6c2", borderRadius: 8, padding: "10px 14px", margin: "10px 0", background: "#fff" } },
         h("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 4 } }, o.n),
         h("p", { style: { margin: "0 0 6px" } }, o.txt.charAt(0).toUpperCase() + o.txt.slice(1)),
+        o.sust.length > 0 && h("div", { style: { background: "#f7f0e4", borderRadius: 6, padding: "6px 12px", margin: "0 0 8px" } }, h("b", null, "Sustento: por qué se pueden usar los recursos del fondo"), h("ul", { style: { margin: "4px 0 0" } }, o.sust.map((t, k) => h("li", { key: k }, t)))),
         ppTab(h, [[["Concepto"], ["Valor"]]], o.filas))),
       h("h4", null, "Comparativo de las 3 opciones"),
       ppTab(h, [[["Concepto"], ["1. Fondo"], ["2. Préstamo del fondo"], ["3. Cuota extraordinaria"]]], F.compA),
