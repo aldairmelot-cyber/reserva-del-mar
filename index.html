@@ -1620,21 +1620,21 @@ function ppPolDoc(M, base, cfg, config) {
   let sec = (id, nombre, titulo, st, bloques) => ({ id, nombre, titulo, subtitulos: ["Póliza de seguros 2027", st].filter(Boolean), orientacion: "portrait", panel: !0, bloques });
   let cOps = [col("CONCEPTO", 40, "left"), col("1. FONDO DE\nIMPREVISTOS", 20), col("2. CUOTA\nEXTRAORDINARIA", 20), col("3. PRÉSTAMO\nDEL FONDO", 20)];
   let secc = [
-    sec("pol_ene", "Enero a marzo", "1. ENERO A MARZO: MIENTRAS LLEGA LA ASAMBLEA", "Pagos a la aseguradora y de dónde sale el dinero", [
+    sec("pol_res", "Resumen", "1. RESUMEN PARA LA ASAMBLEA", "Financiación del mayor valor de la póliza", [
+      P(X.intro + " La Asamblea debe decidir cómo se financia lo que falta por cubrir."),
+      K(`Lo que ya nos cubre: ${ppP(R.cubre)} · Lo que nos cuesta: ${ppP(R.cuesta)} · Valor a recaudar: ${ppP(R.falt)} (${X.per}).`),
+      H("1.1 Lo que cubre, lo que cuesta y lo que falta"),
+      T([col("CONCEPTO", 72, "left"), col("VALOR", 28)], F.cuadro.map(fil)),
+      H("1.2 Las 3 opciones de financiación"),
+      T(cOps, F.ops.map(fil)),
+      V("Opción 1. Fondo de imprevistos: " + X.op1), V("Opción 2. Cuota extraordinaria: " + X.op2), V("Opción 3. Préstamo del fondo: " + X.op3),
+      H("1.3 Qué decide la Asamblea"), ...X.prop.map(V)]),
+    sec("pol_ene", "Enero a marzo", "2. ENERO A MARZO: MIENTRAS LLEGA LA ASAMBLEA", "Pagos a la aseguradora y de dónde sale el dinero", [
       P(X.introA),
       T([col("MES", 34, "left"), col("PAGO A LA\nASEGURADORA", 22), col("CUBRE EL\nPRESUPUESTO VIGENTE", 22), col("FALTA", 22)], F.mesesA.map(fil)),
       H("De dónde sale el dinero"),
       T([col("FUENTE", 72, "left"), col("VALOR", 28)], F.fuentesA.map(fil)),
       ...X.notasA.map(V)]),
-    sec("pol_res", "Año completo", "2. AÑO COMPLETO: LO QUE DECIDE LA ASAMBLEA", "Financiación del mayor valor de la póliza", [
-      P(X.intro + " La Asamblea debe decidir cómo se financia lo que falta por cubrir."),
-      K(`Lo que ya nos cubre: ${ppP(R.cubre)} · Lo que nos cuesta: ${ppP(R.cuesta)} · Valor a recaudar: ${ppP(R.falt)} (${X.per}).`),
-      H("2.1 Lo que cubre, lo que cuesta y lo que falta"),
-      T([col("CONCEPTO", 72, "left"), col("VALOR", 28)], F.cuadro.map(fil)),
-      H("2.2 Las 3 opciones de financiación"),
-      T(cOps, F.ops.map(fil)),
-      V("Opción 1. Fondo de imprevistos: " + X.op1), V("Opción 2. Cuota extraordinaria: " + X.op2), V("Opción 3. Préstamo del fondo: " + X.op3),
-      H("2.3 Qué decide la Asamblea"), ...X.prop.map(V)]),
     sec("pol_con", "Consideraciones", "3. CONSIDERACIONES", "", [...X.consid.map(V), P(`Saldo del fondo de imprevistos: ${ppP(Pp.fondo)} (inversión al ${Pp.fondoCorte}).`)])];
   return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, secciones: secc, leyendas: [] };
 }
@@ -2156,20 +2156,6 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
     let fC = (t, ayuda, ctl) => h("tr", null, h("td", null, t, ayuda && h("div", { className: "tenue" }, ayuda)), h("td", { className: "a-right" }, ctl));
     vPol = h("section", { className: "panel" },
       h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("h2", { style: { flex: 1, margin: 0 } }, "Póliza de seguros 2027: financiación del mayor valor"), h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: bajarPol }, "PDF para la Asamblea extraordinaria")),
-      h("h3", null, `A. ${R.A[0].mes} a ${R.A[R.nA - 1].mes.toLowerCase()}: mientras llega la Asamblea`),
-      h("p", null, X.introA),
-      ppTab(h, [[["Mes"], ["Pago a la aseguradora"], ["Cubre el presupuesto vigente"], ["Falta"]]], F.mesesA),
-      h("h4", null, "De dónde sale el dinero"),
-      ppTab(h, [[["Fuente"], ["Valor"]]], F.fuentesA),
-      R.porAsig > 0 && h("div", { className: "aviso aviso-error" }, `Faltan ${ppP(R.porAsig)} por asignar a una fuente.`),
-      h("ul", null, X.notasA.map((t, i) => h("li", { key: i }, t))),
-      h("table", { className: "t-datos" }, h("tbody", null,
-        fC("Meses hasta la Asamblea", "", num(R.nA, v => setP("mesesA", v), 70, 1)),
-        ...R.A.map((r, i) => fC(`Pago a la aseguradora en ${r.mes.toLowerCase()} ($)`, i === 0 ? "Por defecto, la póliza anual ÷ 12. Escriba el valor del plan de pagos de la aseguradora." : "", num(r.pago, v => { let pg = R.A.map(z => z.pago); pg[i] = v; setP("pagos", pg); }, 140, 1))),
-        fC("Préstamo transitorio del fondo ($)", "Si lo deja vacío, el fondo pone lo que no cubren la caja y la aseguradora.", num(R.P.fondoA ?? "", v => setP("fondoA", v), 140, 1)),
-        fC("Caja disponible de la copropiedad ($)", "Excedente de liquidez después de cuentas por pagar e impuestos.", num(R.caja || "", v => setP("caja", v), 140, 1)),
-        fC("Pago diferido acordado con la aseguradora ($)", "Parte de la prima que la aseguradora acepte cobrar después de la Asamblea.", num(R.aseg || "", v => setP("aseg", v), 140, 1)))),
-      h("h3", null, "B. Año completo: lo que decide la Asamblea"),
       h("p", null, X.intro),
       h("h3", null, "1. Lo que cubre, lo que cuesta y lo que falta"),
       ppTab(h, [[["Concepto"], ["Valor"]]], F.cuadro),
@@ -2184,7 +2170,20 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
         fC("Meses que se calculan", "12 = el año completo. Se puede cambiar si se quiere financiar solo una parte del año.", num(R.m, v => setP("meses", v), 70, 1)),
         fC("Saldo del fondo de imprevistos ($)", `Inversión del fondo al ${R.P.fondoCorte} (Auditoría del fondo).`, num(R.P.fondo, v => setP("fondo", v), 140, 1)),
         fC("Cuotas de la cuota extraordinaria (opción 2)", "", num(R.P.nExt, v => setP("nExt", Math.max(1, v || 1)), 70, 1)),
-        fC("Meses de reintegro al fondo (opción 3)", "Se suma a la cuota ordinaria, con el efecto del descuento por pronto pago.", num(R.P.mReint, v => setP("mReint", Math.max(1, v || 1)), 70, 1)))));
+        fC("Meses de reintegro al fondo (opción 3)", "Se suma a la cuota ordinaria, con el efecto del descuento por pronto pago.", num(R.P.mReint, v => setP("mReint", Math.max(1, v || 1)), 70, 1)))),
+      h("h3", null, `5. ${R.A[0].mes} a ${R.A[R.nA - 1].mes.toLowerCase()}: mientras llega la Asamblea`),
+      h("p", null, X.introA),
+      ppTab(h, [[["Mes"], ["Pago a la aseguradora"], ["Cubre el presupuesto vigente"], ["Falta"]]], F.mesesA),
+      h("h4", null, "De dónde sale el dinero"),
+      ppTab(h, [[["Fuente"], ["Valor"]]], F.fuentesA),
+      R.porAsig > 0 && h("div", { className: "aviso aviso-error" }, `Faltan ${ppP(R.porAsig)} por asignar a una fuente.`),
+      h("ul", null, X.notasA.map((t, i) => h("li", { key: i }, t))),
+      h("table", { className: "t-datos" }, h("tbody", null,
+        fC("Meses hasta la Asamblea", "", num(R.nA, v => setP("mesesA", v), 70, 1)),
+        ...R.A.map((r, i) => fC(`Pago a la aseguradora en ${r.mes.toLowerCase()} ($)`, i === 0 ? "Por defecto, la póliza anual ÷ 12. Escriba el valor del plan de pagos de la aseguradora." : "", num(r.pago, v => { let pg = R.A.map(z => z.pago); pg[i] = v; setP("pagos", pg); }, 140, 1))),
+        fC("Préstamo transitorio del fondo ($)", "Si lo deja vacío, el fondo pone lo que no cubren la caja y la aseguradora.", num(R.P.fondoA ?? "", v => setP("fondoA", v), 140, 1)),
+        fC("Caja disponible de la copropiedad ($)", "Excedente de liquidez después de cuentas por pagar e impuestos.", num(R.caja || "", v => setP("caja", v), 140, 1)),
+        fC("Pago diferido acordado con la aseguradora ($)", "Parte de la prima que la aseguradora acepte cobrar después de la Asamblea.", num(R.aseg || "", v => setP("aseg", v), 140, 1)))));
   }
   let iP = PP_PASOS.findIndex(p => p[0] === tab), sigP = iP >= 0 && iP < 3 ? PP_PASOS[iP + 1] : null;
   let guia = h("div", { className: "aviso aviso-info", style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("p", { style: { margin: 0, flex: 1 } }, PP_PASO_TXT[tab]), sigP && h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: () => { setTab(sigP[0]); window.scrollTo(0, 0); } }, "Siguiente: " + sigP[1].replace(/^\d\. /, "") + " →"));
