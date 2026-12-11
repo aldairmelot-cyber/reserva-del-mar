@@ -1573,9 +1573,10 @@ function ppPolTexto(M, R) {
     opA: [
       `el fondo de imprevistos asume ${ppP(R.faltA)} y no se repone. Los propietarios no pagan nada adicional.`,
       `el fondo presta ${ppP(R.faltA)} para pagar desde enero y los propietarios le devuelven exactamente ese valor en ${R.mRA} cuotas mensuales (abril a diciembre), que se cobran aparte y además de la cuota ordinaria 2027, sin descuento por pronto pago.`,
-      `los propietarios pagan ${ppP(R.faltA)} en enero, según su coeficiente. Necesita aprobación previa de la Asamblea.`],
+      `los propietarios pagan ${ppP(R.faltA)} en enero, según su coeficiente. ${R.faltA <= R.P.fondo ? "No procede mientras el fondo alcance: la ley solo permite expensas extraordinarias cuando el fondo es insuficiente (Ley 675, art. 35, par. 1)." : "Procede porque el fondo no alcanza (Ley 675, art. 35, par. 1)."}`],
     notasA: [
-      "Mientras la Asamblea no decida, el pago a la aseguradora lo autoriza el Consejo de Administración y la Asamblea lo ratifica (Ley 675, art. 35).",
+      "Usar el fondo lo autoriza la Asamblea, no el Consejo (Ley 675, arts. 35 y 38 num. 11; reglamento, art. 78). Como el pago empieza en enero, se requiere Asamblea extraordinaria antes del 1 de enero.",
+      "Pasos: 1) el Consejo documenta el déficit y convoca (reglamento, art. 41); 2) la Asamblea autoriza al administrador el pago con cargo al fondo y define si se repone; 3) el administrador retira de la fiducia solo lo autorizado; 4) contabilidad lo registra contra la reserva del fondo (3305) con el acta como soporte.",
       `Mayoría: ${R.simpleA ? "simple" : "calificada del 70 %"}; el valor ${R.simpleA ? "no supera" : "supera"} cuatro veces las expensas mensuales (${ppP(R.exp4)}).`,
       "Este valor hace parte del valor a recaudar del año (sección 1); no es un cobro adicional."],
     intro: "El seguro contra incendio y terremoto es obligatorio (Ley 675 de 2001, art. 15). La póliza actual no cubre toda la edificación; la nueva sí.",
