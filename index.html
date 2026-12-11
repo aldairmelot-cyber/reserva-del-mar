@@ -1542,10 +1542,11 @@ function ppFilasUnidad(M, uni) {
    Lo que ya cubre el presupuesto vigente − lo que cuesta la póliza nueva = lo que falta por cubrir (valor a recaudar).
    Opciones: 1) fondo de imprevistos, 2) cuota extraordinaria, 3) préstamo del fondo que se reintegra en la cuota. */
 var PP_POL_CTA = "51302001";
-var PP_POL_DEF = { meses: 12, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 12 };
+var PP_POL_DEF = { cubreAnual: 167772793, meses: 12, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 12 };
 function ppPol(M, base, cfg) {
   let P = { ...PP_POL_DEF, ...(cfg.pol ?? {}) }, x = M.gastos.find(g => g.c === PP_POL_CTA) ?? { p26: 0, v27: 0 };
-  let ant = x.p26 || 0, nueva = x.b === "val" && +x.v ? +x.v : x.v27 || 0, m = Math.max(1, Math.min(12, +P.meses || 12));
+  /* lo que ya está cubierto para 2027 (dato del usuario); si se borra, se usa el presupuesto 2026 de la póliza */
+  let ant = P.cubreAnual != null && P.cubreAnual !== "" ? +P.cubreAnual : x.p26 || 0, nueva = x.b === "val" && +x.v ? +x.v : x.v27 || 0, m = Math.max(1, Math.min(12, +P.meses || 12));
   let cubre = Math.round(ant / 12 * m), cuesta = Math.round(nueva / 12 * m), falt = Math.max(0, cuesta - cubre);
   let c = ppCoefTipo(base), cMax = Math.max(...(base.uni ?? []).map(u => u[1]), c);
   let exp4 = 4 * (M.cuotaMes26 || 0), simple = falt <= exp4;
@@ -1568,7 +1569,7 @@ function ppPolTexto(M, R) {
   let P = R.P, per = R.m === 12 ? "el año 2027" : `${R.m} meses de 2027`, cS = String(R.c).replace(".", ",");
   return {
     per, ej: cS,
-    introA: `La póliza nueva rige desde el 1 de enero de 2027 y la Asamblea se reúne en marzo. Hasta entonces se factura con el presupuesto 2026, que trae ${ppP(R.ant / 12)} al mes para la póliza (reglamento, art. 40). Lo que falta de esos meses (${ppP(R.faltA)}) es lo primero que hay que cubrir.`,
+    introA: `La póliza nueva rige desde el 1 de enero de 2027 y la Asamblea se reúne en marzo. Hasta entonces ya está cubierto ${ppP(R.ant / 12)} al mes de la póliza (${ppP(R.ant)} al año). Lo que falta de esos meses (${ppP(R.faltA)}) es lo primero que hay que cubrir.`,
     opA: [
       `el fondo de imprevistos asume ${ppP(R.faltA)} y no se repone. Los propietarios no pagan nada adicional.`,
       `el fondo presta ${ppP(R.faltA)} para pagar desde enero y los propietarios lo devuelven en ${R.mRA} meses dentro de la cuota (con el efecto del descuento por pronto pago).`,
@@ -1582,7 +1583,7 @@ function ppPolTexto(M, R) {
     op2: `cada unidad paga según su coeficiente${P.nExt > 1 ? `, en ${P.nExt} cuotas mensuales` : ", en un solo pago"}.`,
     op3: `el fondo presta${R.noAlcanza ? ` lo que alcanza (${ppP(R.presta)})` : ""} y se le devuelve en ${P.mReint} meses dentro de la cuota ordinaria.${R.noAlcanza ? ` Faltan ${ppP(R.noAlcanza)} que deben cubrirse con otra opción.` : ""}`,
     consid: [
-      "El proyecto de presupuesto 2027 ya incluye la póliza nueva completa dentro de la cuota ordinaria. Si la Asamblea elige una de estas opciones, en el presupuesto la póliza debe quedar por el valor que ya se cubre, para no cobrarla dos veces.",
+      `El proyecto de presupuesto 2027 ya incluye la póliza nueva completa dentro de la cuota ordinaria. Si la Asamblea elige una de estas opciones, en el presupuesto la póliza debe quedar por lo ya cubierto (${ppP(R.ant)}), para no cobrarla dos veces.`,
       `Mayoría: ${R.mayoria}. El valor a recaudar ${R.simple ? "no supera" : "supera"} cuatro veces las expensas mensuales (${ppP(R.exp4)}).`],
     prop: [
       `Opción 1: tomar ${ppP(R.presta)} del fondo de imprevistos, sin reintegro${R.noAlcanza ? `, y cubrir ${ppP(R.noAlcanza)} con otra fuente` : ""}.`,
@@ -1592,10 +1593,10 @@ function ppPolTexto(M, R) {
 function ppPolFilas(M, R) {
   let P = R.P, cS = String(R.c).replace(".", ","), k = R.c, X = ppPolTexto(M, R);
   let cuadro = [
-    { t: `Lo que ya nos cubre: póliza en el presupuesto vigente (${ppP(R.ant)} al año)`, c: [R.cubre] },
+    { t: `Lo que ya nos cubre: valor de la póliza ya cubierto para 2027 (${ppP(R.ant)} al año)`, c: [R.cubre] },
     { t: `Lo que nos cuesta: póliza nueva (${ppP(R.nueva)} al año)`, c: [R.cuesta] },
     { t: "Lo que falta por cubrir = valor a recaudar", c: [R.falt], r: 1 },
-    { t: "Variación del costo de la póliza", c: [R.ant ? ppSig(R.nueva / R.ant - 1) : "—"], f: "txt" }];
+    { t: "Variación frente a lo ya cubierto", c: [R.ant ? ppSig(R.nueva / R.ant - 1) : "—"], f: "txt" }];
   let ops = [
     { t: "Sale del fondo de imprevistos", c: [R.presta, 0, R.presta] },
     { t: "Se devuelve al fondo", c: [0, 0, R.presta] },
@@ -1638,9 +1639,9 @@ function ppPolDoc(M, base, cfg, config) {
       H("1.1 Lo que cubre, lo que cuesta y lo que falta"),
       T([col("CONCEPTO", 72, "left"), col("VALOR", 28)], F.cuadro.map(fil)),
     ]),
-    sec("pol_ene", "Enero a marzo", "2. ENERO A MARZO: MIENTRAS LLEGA LA ASAMBLEA", "Lo que cubre el presupuesto 2026, lo que falta y cómo se cubre", [
+    sec("pol_ene", "Enero a marzo", "2. ENERO A MARZO: MIENTRAS LLEGA LA ASAMBLEA", "Lo que ya está cubierto, lo que falta y cómo se cubre", [
       P(X.introA),
-      T([col("MES", 34, "left"), col("PAGO A LA\nASEGURADORA", 22), col("CUBRE EL\nPRESUPUESTO 2026", 22), col("FALTA POR\nCUBRIR", 22)], F.mesesA.map(fil)),
+      T([col("MES", 34, "left"), col("PAGO A LA\nASEGURADORA", 22), col("YA\nCUBIERTO", 22), col("FALTA POR\nCUBRIR", 22)], F.mesesA.map(fil)),
       K(`Falta por cubrir de ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}: ${ppP(R.faltA)}.`),
       H("2.1 Cómo se cubre: 3 opciones"),
       T(cOpsA, F.opsA.map(f => f.f === "txt" ? { estilo: "detalle", celdas: [or(f.t), ...f.c.map(v => or(v))] } : fil(f))),
@@ -2181,7 +2182,7 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
       h("div", { className: "aviso aviso-info" }, h("b", null, `Valor a recaudar: ${ppP(R.falt)}`), ` (${X.per}) · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.falt, R.c))}`),
       h("h3", null, `2. ${R.A[0].mes} a ${R.A[R.nA - 1].mes.toLowerCase()}: mientras llega la Asamblea`),
       h("p", null, X.introA),
-      ppTab(h, [[["Mes"], ["Pago a la aseguradora"], ["Cubre el presupuesto 2026"], ["Falta por cubrir"]]], F.mesesA),
+      ppTab(h, [[["Mes"], ["Pago a la aseguradora"], ["Ya cubierto"], ["Falta por cubrir"]]], F.mesesA),
       h("div", { className: "aviso aviso-info" }, h("b", null, `Falta por cubrir de ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}: ${ppP(R.faltA)}`), ` · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.faltA, R.c))}`),
       h("h4", null, "Cómo se cubre: 3 opciones"),
       ppTab(h, [[["Concepto"], ["1. Fondo de imprevistos"], ["2. Préstamo del fondo"], ["3. Cuota extraordinaria en enero"]]], F.opsA),
@@ -2201,6 +2202,7 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
       h("h3", null, "5. Consideraciones"), h("ul", null, X.consid.map((t, i) => h("li", { key: i }, t))),
       h("h3", null, "Datos del cálculo del año"),
       h("table", { className: "t-datos" }, h("tbody", null,
+        fC("Valor de la póliza ya cubierto para 2027 ($)", "Lo que la copropiedad ya tiene cubierto de la póliza en 2027.", num(R.ant, v => setP("cubreAnual", v), 140, 1)),
         fC("Meses que se calculan", "12 = el año completo. Se puede cambiar si se quiere financiar solo una parte del año.", num(R.m, v => setP("meses", v), 70, 1)),
         fC("Saldo del fondo de imprevistos ($)", `Inversión del fondo al ${R.P.fondoCorte} (Auditoría del fondo).`, num(R.P.fondo, v => setP("fondo", v), 140, 1)),
         fC("Cuotas de la cuota extraordinaria (opción 2)", "", num(R.P.nExt, v => setP("nExt", Math.max(1, v || 1)), 70, 1)),
