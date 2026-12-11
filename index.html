@@ -1615,7 +1615,7 @@ function ppPolFilas(M, R) {
     { t: `Apartamento con coeficiente ${cS} %: total`, c: [0, R.porU(R.falt, k), R.porU(R.reintFac * P.mReint, k)] },
     { t: `Apartamento con coeficiente ${cS} %: por cuota o por mes`, c: [0, R.porU(R.falt / (P.nExt || 1), k), R.porU(R.reintFac, k)], s: 1 },
     { t: `Unidad con el mayor coeficiente (${String(R.cMax).replace(".", ",")} %): total`, c: [0, R.porU(R.falt, R.cMax), R.porU(R.reintFac * P.mReint, R.cMax)] },
-    { t: `Fondo de imprevistos al final (hoy ${ppP(P.fondo)})`, c: [P.fondo - R.presta, P.fondo, P.fondo], r: 1 }];
+    { t: `Fondo de imprevistos al final (saldo al ${P.fondoCorte}: ${ppP(P.fondo)})`, c: [P.fondo - R.presta, P.fondo, P.fondo], r: 1 }];
   let mesesA = [...R.A.map(r => ({ t: r.mes, c: [r.pago, r.cub, r.falta] })), { t: `Total ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}`, c: [R.pagoA, R.cubA, R.faltA], r: 1 }];
   let cS2 = String(R.c).replace(".", ","), nomA = ["Opción 1. Fondo de imprevistos, sin reposición", "Opción 2. Préstamo del fondo de imprevistos, con reposición", "Opción 3. Cuota extraordinaria en enero"];
   let opsA = [
@@ -1625,7 +1625,7 @@ function ppPolFilas(M, R) {
     { t: "Cuándo pagan", c: ["No pagan", `${R.mRA} cuotas mensuales, además de la cuota ordinaria 2027`, "En enero, un solo pago, además de la cuota de enero"], f: "txt" },
     { t: `Apartamento con coeficiente ${cS2} %: total`, c: [0, R.porU(R.prA, R.c), R.porU(R.faltA, R.c)] },
     { t: `Apartamento con coeficiente ${cS2} %: valor adicional a su cuota, por mes`, c: [0, R.porU(R.prA / R.mRA, R.c), R.porU(R.faltA, R.c)], s: 1 },
-    { t: `Fondo de imprevistos al final (hoy ${ppP(P.fondo)})`, c: [P.fondo - R.faltA, P.fondo, P.fondo], r: 1, ff: 1 }];
+    { t: `Fondo de imprevistos al final (saldo al ${P.fondoCorte}: ${ppP(P.fondo)})`, c: [P.fondo - R.faltA, P.fondo, P.fondo], r: 1, ff: 1 }];
   /* lo que pagaría cada unidad en cada opción */
   let nomU = k => { let m = k.match(/^(\d+[A-Z]?) T(\d)$/); return m ? `Apto ${m[1]} · Torre ${m[2]}` : bdEtq(k); };
   let unidadesA = [...(R.uni ?? [])].sort((a, b) => ppOrdK(a[0], b[0])).map(([k, c]) => ({ u: nomU(k), c, o2t: R.porU(R.prA, c), o2m: R.porU(R.prA / R.mRA, c), o3: R.porU(R.faltA, c) }));
@@ -1634,7 +1634,7 @@ function ppPolFilas(M, R) {
   let sustFondo = [
     "Para qué es el fondo: el reglamento lo destina a gastos imprevistos y a suplir el déficit presupuestal anual ordinario (art. 78). Este faltante es un déficit del presupuesto vigente: la póliza, que es obligatoria (Ley 675, art. 15), cuesta más de lo presupuestado.",
     "Quién lo autoriza: la Asamblea, que autoriza al administrador las erogaciones con cargo al fondo (Ley 675, arts. 35 y 38 num. 11). Basta mayoría simple; no es una decisión del art. 46.",
-    `Alcanza: el fondo tiene ${ppP(P.fondo)} y el faltante es ${ppP(R.faltA)}; después del pago quedan ${ppP(P.fondo - R.faltA)} (${ppPct((P.fondo - R.faltA) / P.fondo, 0)} del saldo).`];
+    `Alcanza: con corte al ${P.fondoCorte}, el fondo tiene ${ppP(P.fondo)} invertidos en la fiducia (último mes cerrado en contabilidad), y el faltante es ${ppP(R.faltA)}; después del pago quedan ${ppP(P.fondo - R.faltA)} (${ppPct((P.fondo - R.faltA) / P.fondo, 0)} del saldo).`];
   let sustA = [sustFondo, [...sustFondo, "La reposición: la Asamblea puede aumentar el fondo con los recursos que considere pertinentes (Ley 675, arts. 35 y 38 num. 4); por eso puede aprobar que los propietarios lo repongan en cuotas."], []];
   let porOpA = nomA.map((n, i) => ({ n, txt: X.opA[i], sust: sustA[i], filas: opsA.filter(f => !(f.ff && i > 0)).map(f => ({ ...f, c: [f.c[i]] })) }));
   let compA = opsA.filter(f => f.f !== "txt");
