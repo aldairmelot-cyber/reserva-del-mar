@@ -962,8 +962,8 @@ var PP_PRES_CSS = `
 .pp-pres-cuerpo{flex:1;overflow:auto;padding:18px 28px 40px}
 .pp-pres-hoja{max-width:1480px;margin:0 auto}
 `;
-var PP_PASOS = [["gas", "1. Gastos e incrementos"], ["res", "2. Opciones: manilla y cuota"], ["cuo", "3. Cuota por unidad y manilla"], ["pyg", "4. Presupuesto (PyG)"], ["ing", "Otros ingresos"], ["sup", "Supuestos"], ["pol", "Póliza: financiación"]];
-var PP_PASO_TXT = { pol: "Asamblea extraordinaria: lo que ya cubre el presupuesto vigente, lo que cuesta la póliza nueva, lo que falta por cubrir y las tres opciones para financiarlo. Los datos del cálculo se pueden ajustar al final.", gas: "Paso 1. Estructure los gastos: revise la base de cada rubro y defina cuánto sube (salario mínimo, IPC, propuesta del proveedor o dos incrementos). Adjunte los soportes.", res: "Paso 2. Con los gastos definidos, arme las tres opciones: cuánto sube la manilla y, con eso, cuánto debe subir la cuota de administración.", cuo: "Paso 3. Así queda la cuota de cada unidad y el valor de la manilla en cada opción.", pyg: "Paso 4. Así queda el presupuesto 2027 (ingresos, gastos y excedente = fondo de imprevistos) en cada opción.", ing: "Datos de apoyo: otros ingresos (concesiones, intereses, reintegros) y el comportamiento de las manillas.", sup: "Datos de apoyo: IPC, salario mínimo, descuento por pronto pago, fondo de imprevistos y ventas de manillas." };
+var PP_PASOS = [["gas", "1. Gastos e incrementos"], ["res", "2. Opciones: manilla y cuota"], ["cuo", "3. Cuota por unidad y manilla"], ["pyg", "4. Presupuesto (PyG)"], ["ing", "Otros ingresos"], ["sup", "Supuestos"], ["pol", "Asamblea extraordinaria: póliza"]];
+var PP_PASO_TXT = { pol: "Asamblea General Extraordinaria del 12 de diciembre de 2026: puntos 5 a 9 del orden del día (infraseguro, valor asegurable, modificación del presupuesto, fuente de financiación y autorización al Consejo). Los datos del cálculo se pueden ajustar al final.", gas: "Paso 1. Estructure los gastos: revise la base de cada rubro y defina cuánto sube (salario mínimo, IPC, propuesta del proveedor o dos incrementos). Adjunte los soportes.", res: "Paso 2. Con los gastos definidos, arme las tres opciones: cuánto sube la manilla y, con eso, cuánto debe subir la cuota de administración.", cuo: "Paso 3. Así queda la cuota de cada unidad y el valor de la manilla en cada opción.", pyg: "Paso 4. Así queda el presupuesto 2027 (ingresos, gastos y excedente = fondo de imprevistos) en cada opción.", ing: "Datos de apoyo: otros ingresos (concesiones, intereses, reintegros) y el comportamiento de las manillas.", sup: "Datos de apoyo: IPC, salario mínimo, descuento por pronto pago, fondo de imprevistos y ventas de manillas." };
 var PP_DOC = "ppto_proy/2027", PP_BASE = "ppto_proy/2027_base";
 var ppH = Ve.createElement;
 var PP_CUOTAS = "41701001", PP_FONDO = "41701009", PP_MAN = "41709501", PP_DESC = "41750101";
@@ -1542,7 +1542,7 @@ function ppFilasUnidad(M, uni) {
    Lo que ya cubre el presupuesto vigente − lo que cuesta la póliza nueva = lo que falta por cubrir (valor a recaudar).
    Opciones: 1) fondo de imprevistos, 2) cuota extraordinaria, 3) préstamo del fondo que se reintegra en la cuota. */
 var PP_POL_CTA = "51302001";
-var PP_POL_DEF = { cubreAnual: 165772793, meses: 12, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 12 };
+var PP_POL_DEF = { asamblea: "sábado 12 de diciembre de 2026, 9:00 a. m., virtual (GOPH)", asamblea2: "miércoles 16 de diciembre de 2026, 8:00 p. m.", vaBase: 202689700000, vaIdx: 212824185000, vaRec: 551000000000, cubreAnual: 165772793, meses: 12, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 12 };
 function ppPol(M, base, cfg) {
   let P = { ...PP_POL_DEF, ...(cfg.pol ?? {}) }, x = M.gastos.find(g => g.c === PP_POL_CTA) ?? { p26: 0, v27: 0 };
   /* lo que ya está cubierto para 2027 (dato del usuario); si se borra, se usa el presupuesto 2026 de la póliza */
@@ -1569,22 +1569,27 @@ function ppPolTexto(M, R) {
   let P = R.P, per = R.m === 12 ? "el año 2027" : `${R.m} meses de 2027`, cS = String(R.c).replace(".", ",");
   return {
     per, ej: cS,
+    p5: `La póliza vigente asegura ${ppP(P.vaIdx)}, pero reconstruir los bienes comunes costaría ${ppP(P.vaRec)}. Ante un siniestro, la aseguradora puede aplicar la regla proporcional por infraseguro (Código de Comercio, art. 1102): por cada $100 de daño pagaría cerca de $${Math.round(P.vaIdx / P.vaRec * 100)} y el resto lo asumirían los propietarios. El seguro contra incendio y terremoto es obligatorio (Ley 675, art. 15).`,
+    p6: `Se propone fijar el valor asegurable en el valor técnico de reconstrucción, ${ppP(P.vaRec)} (reglamento, art. 67, num. 9), y hacer el sondeo de mercado sobre ese valor.`,
+    p7: `Se aprueba modificar el presupuesto de gastos vigente para contratar la póliza hasta por ${ppP(R.nueva)}. El presupuesto ya cubre ${ppP(R.ant)}; el mayor valor es ${ppP(R.falt)}.`,
+    p8: "El mayor valor se cubre con una combinación: el fondo de imprevistos paga lo que falta de enero a marzo, mientras la Asamblea ordinaria aprueba el presupuesto 2027, y desde abril la póliza queda dentro de la cuota ordinaria 2027.",
+    p9: `Autorizar al Consejo de Administración para seleccionar, a más tardar el 15 de diciembre de 2026, la propuesta de aseguramiento y, por medio del representante legal, contratar la póliza dentro del valor asegurable (${ppP(P.vaRec)}) y del tope presupuestal aprobado (${ppP(R.nueva)}).`,
     pres: [
       `El presupuesto 2027 ya incluye la póliza nueva completa (${ppP(R.nueva)}) dentro de los gastos de seguros, y la cubre la cuota ordinaria 2027 en cualquiera de las opciones del presupuesto.`,
       `La póliza es el ${ppPct(R.nueva / (M.G || 1))} de los gastos 2027 (${ppP(M.G)}).`],
     presNotas: [
       "La cuota 2027 se calcula para 12 meses. Si la Asamblea la aprueba en marzo y se factura desde abril, enero a marzo quedan con la cuota 2026: la parte de la póliza de esos meses la cubre el fondo (sección 2) y el resto del presupuesto se ajusta con retroactivo o reliquidando abril a diciembre.",
       "Si la cuota 2027 se aplica con retroactivo desde enero, ese retroactivo ya incluye la póliza de enero a marzo: con él se devuelve el préstamo al fondo y no hace falta un cobro aparte."],
-    introA: `La póliza nueva rige desde el 1 de enero de 2027 y la Asamblea se reúne en marzo. Hasta entonces ya está cubierto ${ppP(R.ant / 12)} al mes de la póliza (${ppP(R.ant)} al año). Lo que falta de esos meses (${ppP(R.faltA)}) es lo primero que hay que cubrir.`,
+    introA: `La póliza nueva rige desde el 1 de enero de 2027, pero el presupuesto 2027 lo aprueba la Asamblea ordinaria en marzo. Hasta entonces ya está cubierto ${ppP(R.ant / 12)} al mes de la póliza (${ppP(R.ant)} al año). Lo que falta de esos meses (${ppP(R.faltA)}) es lo primero que hay que cubrir.`,
     opA: [
       `el fondo de imprevistos asume ${ppP(R.faltA)} y no se repone. Los propietarios no pagan nada adicional.`,
       `el fondo presta ${ppP(R.faltA)} para pagar desde enero y los propietarios le devuelven exactamente ese valor en ${R.mRA} cuotas mensuales (abril a diciembre), que se cobran aparte y además de la cuota ordinaria 2027, sin descuento por pronto pago.`,
       `los propietarios pagan ${ppP(R.faltA)} en enero, según su coeficiente. ${R.faltA <= R.P.fondo ? "No procede mientras el fondo alcance: la ley solo permite expensas extraordinarias cuando el fondo es insuficiente (Ley 675, art. 35, par. 1)." : "Procede porque el fondo no alcanza (Ley 675, art. 35, par. 1)."}`],
     notasA: [
-      "Usar el fondo lo autoriza la Asamblea, no el Consejo (Ley 675, arts. 35 y 38 num. 11; reglamento, art. 78). Como el pago empieza en enero, se requiere Asamblea extraordinaria antes del 1 de enero.",
-      "Pasos: 1) el Consejo documenta el déficit y convoca (reglamento, art. 41); 2) la Asamblea autoriza al administrador el pago con cargo al fondo y define si se repone; 3) el administrador retira de la fiducia solo lo autorizado; 4) contabilidad lo registra contra la reserva del fondo (3305) con el acta como soporte.",
+      "El uso del fondo lo autoriza esta Asamblea extraordinaria, antes del 1 de enero (Ley 675, arts. 35 y 38 num. 11; reglamento, art. 78).",
+      "Después de la Asamblea: el administrador retira de la fiducia solo lo autorizado y contabilidad lo registra contra la reserva del fondo (3305), con el acta como soporte.",
       `Mayoría: ${R.simpleA ? "simple" : "calificada del 70 %"}; el valor ${R.simpleA ? "no supera" : "supera"} cuatro veces las expensas mensuales (${ppP(R.exp4)}).`,
-      "Este valor hace parte del valor a recaudar del año (sección 1); no es un cobro adicional."],
+      "Este valor hace parte del mayor valor de la póliza (punto 7); no es un cobro adicional."],
     intro: "El seguro contra incendio y terremoto es obligatorio (Ley 675 de 2001, art. 15). La póliza actual no cubre toda la edificación; la nueva sí.",
     op1: R.noAlcanza ? `el fondo paga lo que alcanza (${ppP(R.presta)}) y queda en cero; faltan ${ppP(R.noAlcanza)} que deben cubrirse con otra opción.` : "el fondo paga y no se repone. Los propietarios no pagan nada adicional (reglamento, art. 78; Ley 675, art. 35).",
     op2: `cada unidad paga según su coeficiente${P.nExt > 1 ? `, en ${P.nExt} cuotas mensuales` : ", en un solo pago"}.`,
@@ -1612,7 +1617,7 @@ function ppPolFilas(M, R) {
     { t: `Unidad con el mayor coeficiente (${String(R.cMax).replace(".", ",")} %): total`, c: [0, R.porU(R.falt, R.cMax), R.porU(R.reintFac * P.mReint, R.cMax)] },
     { t: `Fondo de imprevistos al final (hoy ${ppP(P.fondo)})`, c: [P.fondo - R.presta, P.fondo, P.fondo], r: 1 }];
   let mesesA = [...R.A.map(r => ({ t: r.mes, c: [r.pago, r.cub, r.falta] })), { t: `Total ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}`, c: [R.pagoA, R.cubA, R.faltA], r: 1 }];
-  let cS2 = String(R.c).replace(".", ","), nomA = ["Opción 1. Fondo de imprevistos", "Opción 2. Préstamo del fondo", "Opción 3. Cuota extraordinaria en enero"];
+  let cS2 = String(R.c).replace(".", ","), nomA = ["(a) Fondo de imprevistos, sin reposición", "(a) Préstamo del fondo de imprevistos, con reposición", "(b) Cuota extraordinaria en enero"];
   let opsA = [
     { t: "Sale del fondo de imprevistos", c: [R.faltA, R.faltA, 0] },
     { t: "Se devuelve al fondo", c: [0, R.faltA, 0] },
@@ -1647,45 +1652,55 @@ function ppPolFilas(M, R) {
     { t: "La póliza es este porcentaje de la cuota", c: M.ops.map(o => ppPct(polMes / o.mes)), f: "txt" },
     { t: `Apartamento con coeficiente ${cS} %: cuota al mes`, c: M.ops.map(o => R.porU(o.mes, k)), s: 1 },
     { t: `Apartamento con coeficiente ${cS} %: de esa cuota, póliza`, c: M.ops.map(() => R.porU(polMes, k)) }];
-  return { cuadro, ops, X, mesesA, opsA, porOpA, compA, unidadesA, pagoAnio, enCuota, polMes, nAb, pagAb };
+  /* punto 5: infraseguro */
+  let dif = P.vaRec - P.vaIdx, pctInf = P.vaRec ? dif / P.vaRec : 0, cubPct = P.vaRec ? P.vaIdx / P.vaRec : 0;
+  let infra = [
+    { t: "Valor asegurado base de bienes comunes (póliza vigente)", c: [P.vaBase] },
+    { t: "Valor asegurado con el índice variable del 5 %", c: [P.vaIdx] },
+    { t: "Valor técnico estimado de reconstrucción", c: [P.vaRec], s: 1 },
+    { t: "Diferencia sin asegurar (infraseguro)", c: [dif], r: 1 },
+    { t: "Porcentaje sin asegurar", c: [ppPct(pctInf, 2)], f: "txt" }];
+  /* punto 8 (d): cómo se cubre el valor total de la póliza */
+  let cubAbr = R.ant - R.cubA, ajuste = pagAb - cubAbr;
+  let combina = [
+    { t: "Lo que ya cubre el presupuesto (enero a diciembre)", c: [R.ant] },
+    { t: `(a) Fondo de imprevistos: ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}`, c: [R.faltA] },
+    { t: "(c) Ajuste del presupuesto 2027: abril a diciembre, en la cuota ordinaria", c: [ajuste] },
+    { t: "Total de la póliza 2027", c: [R.nueva], r: 1 }];
+  return { cuadro, ops, X, mesesA, opsA, porOpA, compA, unidadesA, pagoAnio, enCuota, polMes, nAb, pagAb, infra, dif, pctInf, cubPct, combina, ajuste };
 }
-/* PDF para la Asamblea extraordinaria: misma estructura del PDF del presupuesto (secciones numeradas en panel) */
+/* PDF para la Asamblea extraordinaria: puntos 5 a 9 del orden del día, en el estilo de panel del presupuesto */
 function ppPolDoc(M, base, cfg, config) {
   let C = config ?? {}, R = ppPol(M, base, cfg), F = ppPolFilas(M, R), X = F.X, Pp = R.P;
   let col = (t, a, al = "right") => ({ titulo: t, ancho: a, alin: al });
-  let cel = (v, f) => v == null ? or("—") : typeof v === "string" ? or(v) : er(v);
-  let fil = f => ({ estilo: f.r ? "totalDoble" : f.s ? "subtotal" : "detalle", celdas: [or(f.t), ...f.c.map(v => cel(v, f.f))] });
+  let cel = v => v == null ? or("—") : typeof v === "string" ? or(v) : er(v);
+  let fil = f => ({ estilo: f.r ? "totalDoble" : f.s ? "subtotal" : "detalle", celdas: [or(f.t), ...f.c.map(cel)] });
   let P = t => ({ tipo: "parrafo", estilo: "normal", texto: t }), H = t => ({ tipo: "parrafo", estilo: "h3", texto: t }), K = t => ({ tipo: "parrafo", estilo: "clave", texto: t }), V = t => ({ tipo: "parrafo", estilo: "vineta", texto: t });
   let T = (cols, filas) => ({ tipo: "tabla", cabecera: !0, columnas: cols, filas });
-  let sec = (id, nombre, titulo, st, bloques) => ({ id, nombre, titulo, subtitulos: ["Póliza de seguros 2027", st].filter(Boolean), orientacion: "portrait", panel: !0, bloques });
-  let cOpsA = [col("CONCEPTO", 40, "left"), col("1. FONDO DE\nIMPREVISTOS", 20), col("2. PRÉSTAMO\nDEL FONDO", 20), col("3. CUOTA EXTRA.\nEN ENERO", 20)];
-  let cOps = [col("CONCEPTO", 40, "left"), col("1. FONDO DE\nIMPREVISTOS", 20), col("2. CUOTA\nEXTRAORDINARIA", 20), col("3. PRÉSTAMO\nDEL FONDO", 20)];
+  let sec = (id, nombre, titulo, st, bloques) => ({ id, nombre, titulo, subtitulos: ["Asamblea General Extraordinaria de Propietarios", st].filter(Boolean), orientacion: "portrait", panel: !0, bloques });
+  let c2 = [col("CONCEPTO", 70, "left"), col("VALOR", 30)], mes0 = R.A[0].mes.toLowerCase(), mesN = R.A[R.nA - 1].mes.toLowerCase();
   let secc = [
-    sec("pol_res", "Resumen", "1. RESUMEN PARA LA ASAMBLEA", "Financiación del mayor valor de la póliza", [
-      P(X.intro + " La Asamblea debe decidir cómo se financia lo que falta por cubrir."),
-      K(`Lo que ya nos cubre: ${ppP(R.cubre)} · Lo que nos cuesta: ${ppP(R.cuesta)} · Valor a recaudar: ${ppP(R.falt)} (${X.per}).`),
-      H("1.1 Lo que cubre, lo que cuesta y lo que falta"),
-      T([col("CONCEPTO", 72, "left"), col("VALOR", 28)], F.cuadro.map(fil)),
-    ]),
-    sec("pol_ene", "Enero a marzo", "2. ENERO A MARZO: MIENTRAS LLEGA LA ASAMBLEA", "Lo que ya está cubierto, lo que falta y cómo se cubre", [
-      P(X.introA),
+    sec("pol_p5", "Punto 5", "PUNTO 5. INFRASEGURO DE LA PÓLIZA VIGENTE", "Póliza de bienes comunes 2027", [
+      P(`Primera convocatoria: ${Pp.asamblea}. Segunda convocatoria: ${Pp.asamblea2}.`),
+      P(X.p5), T(c2, F.infra.map(fil)),
+      K(`Sin asegurar: ${ppP(F.dif)} (${ppPct(F.pctInf, 2)} del valor de reconstrucción).`)]),
+    sec("pol_p6", "Punto 6", "PUNTO 6. VALOR ASEGURABLE DE LOS BIENES COMUNES", "", [P(X.p6)]),
+    sec("pol_p7", "Punto 7", "PUNTO 7. MODIFICACIÓN DEL PRESUPUESTO PARA CONTRATAR LA PÓLIZA", `Hasta ${ppP(R.nueva)}`, [P(X.p7), T(c2, F.cuadro.map(fil))]),
+    sec("pol_p8", "Punto 8", "PUNTO 8. FUENTE DE FINANCIACIÓN DEL MAYOR VALOR", "(a) fondo de imprevistos · (b) cuota extraordinaria · (c) ajuste del presupuesto · (d) combinación", [
+      P(X.p8),
+      H("(d) Combinación propuesta: cómo se cubre la póliza 2027"), T(c2, F.combina.map(fil)),
+      H(`(a) y (b): ${mes0} a ${mesN}, mientras se aprueba el presupuesto 2027`), P(X.introA),
       T([col("MES", 34, "left"), col("PAGO A LA\nASEGURADORA", 22), col("YA\nCUBIERTO", 22), col("FALTA POR\nCUBRIR", 22)], F.mesesA.map(fil)),
-      K(`Falta por cubrir de ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}: ${ppP(R.faltA)}.`),
-      H("2.1 Cómo se cubre: 3 opciones"),
-      ...F.porOpA.flatMap(o => [H(o.n), P(o.txt.charAt(0).toUpperCase() + o.txt.slice(1)), ...(o.sust.length ? [K("Sustento: por qué se pueden usar los recursos del fondo"), ...o.sust.map(V)] : []), T([col("CONCEPTO", 64, "left"), col("VALOR", 36)], o.filas.map(f => f.f === "txt" ? { estilo: "detalle", celdas: [or(f.t), or(f.c[0])] } : fil(f)))]),
-      H("2.2 Comparativo de las 3 opciones"),
-      T(cOpsA, F.compA.map(fil)),
-      ...X.notasA.map(V)]),
-    sec("pol_pre", "En el presupuesto", "3. LA PÓLIZA DENTRO DEL PRESUPUESTO 2027", "Cómo se paga y cuánto pesa en la cuota", [
-      ...X.pres.map(V),
-      H("3.1 Cómo se paga la póliza en 2027"),
+      ...F.porOpA.flatMap(o => [H(o.n), P(o.txt.charAt(0).toUpperCase() + o.txt.slice(1)), ...(o.sust.length ? [K("Sustento: por qué se pueden usar los recursos del fondo"), ...o.sust.map(V)] : []), T(c2, o.filas.map(f => f.f === "txt" ? { estilo: "detalle", celdas: [or(f.t), or(f.c[0])] } : fil(f)))]),
+      H("Comparativo"), T([col("CONCEPTO", 40, "left"), col("FONDO SIN\nREPOSICIÓN", 20), col("PRÉSTAMO\nDEL FONDO", 20), col("CUOTA\nEXTRAORDINARIA", 20)], F.compA.map(fil)),
+      ...X.notasA.map(V),
+      H("(c) Ajuste del presupuesto 2027: abril a diciembre"), ...X.pres.map(V),
       T([col("PERIODO Y FUENTE", 72, "left"), col("VALOR", 28)], F.pagoAnio.map(fil)),
-      H("3.2 Cuánto pesa la póliza en la cuota 2027"),
       T([col("CONCEPTO", 100 - 20 * M.ops.length, "left"), ...M.ops.map((o, i) => col(`OPCIÓN ${i + 1}\nDEL PRESUPUESTO`, 20))], F.enCuota.map(fil)),
-      P("Lo que paga la póliza en la cuota incluye el efecto del descuento por pronto pago y el 1 % del fondo de imprevistos, igual que cualquier gasto del presupuesto."),
       ...X.presNotas.map(V)]),
+    sec("pol_p9", "Punto 9", "PUNTO 9. AUTORIZACIÓN AL CONSEJO DE ADMINISTRACIÓN", "", [P(X.p9)]),
     { ...sec("pol_uni", "Por unidad", "ANEXO. LO QUE PAGARÍA CADA UNIDAD DE ENERO A MARZO", `Falta por cubrir ${ppP(R.faltA)}, repartido por coeficiente`, [
-      T([col("UNIDAD", 30, "left"), col("COEF. %", 10), col("1. FONDO", 12), col(`2. PRÉSTAMO\nAL MES (${R.mRA})`, 16), col("2. PRÉSTAMO\nTOTAL", 16), col("3. CUOTA EXTRA.\nENERO", 16)],
+      T([col("UNIDAD", 30, "left"), col("COEF. %", 10), col("FONDO", 12), col(`PRÉSTAMO\nAL MES (${R.mRA})`, 16), col("PRÉSTAMO\nTOTAL", 16), col("CUOTA EXTRA.\nENERO", 16)],
         F.unidadesA.map(u => ({ estilo: "detalle", celdas: [or(u.u), or(String(u.c).replace(".", ",")), or("-"), er(u.o2m), er(u.o2t), er(u.o3)] })))]), paginaNueva: !0 }];
   return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, secciones: secc, leyendas: [] };
 }
@@ -2203,47 +2218,57 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
   let vPol = null;
   if (tab === "pol") {
     let R = ppPol(M, base, cfg), F = ppPolFilas(M, R), X = F.X, setP = (k, v) => guardar({ ...cfg, pol: { ...cfg.pol, costo: void 0, [k]: v } });
-    let bajarPol = async () => { try { await BL(ses, "Poliza_2027_financiacion.pdf", await en(ppPolDoc(M, base, cfg, config)), notificar); } catch (e) { notificar("error", "No se pudo generar el PDF: " + e.message); } };
+    let bajarPol = async () => { try { await BL(ses, "Asamblea_extraordinaria_poliza_2027.pdf", await en(ppPolDoc(M, base, cfg, config)), notificar); } catch (e) { notificar("error", "No se pudo generar el PDF: " + e.message); } };
     let fC = (t, ayuda, ctl) => h("tr", null, h("td", null, t, ayuda && h("div", { className: "tenue" }, ayuda)), h("td", { className: "a-right" }, ctl));
+    let caja = (titulo, ...hijos) => h("div", { style: { border: "1px solid #e2d6c2", borderRadius: 8, padding: "10px 14px", margin: "10px 0", background: "#fff" } }, h("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 4 } }, titulo), ...hijos);
+    let mes0 = R.A[0].mes.toLowerCase(), mesN = R.A[R.nA - 1].mes.toLowerCase();
     vPol = h("section", { className: "panel" },
-      h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("h2", { style: { flex: 1, margin: 0 } }, "Póliza de seguros 2027: financiación del mayor valor"), h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: bajarPol }, "PDF para la Asamblea extraordinaria")),
-      h("p", null, X.intro),
-      h("h3", null, "1. Lo que cubre, lo que cuesta y lo que falta"),
+      h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("h2", { style: { flex: 1, margin: 0 } }, "Asamblea extraordinaria: póliza de bienes comunes 2027"), h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: bajarPol }, "PDF para la Asamblea extraordinaria")),
+      h("p", { className: "tenue" }, `Primera convocatoria: ${R.P.asamblea}. Segunda convocatoria: ${R.P.asamblea2}. Puntos 5 a 9 del orden del día.`),
+      h("h3", null, "Punto 5. Infraseguro de la póliza vigente"),
+      h("p", null, X.p5),
+      ppTab(h, [[["Concepto"], ["Valor"]]], F.infra),
+      h("h3", null, "Punto 6. Valor asegurable de los bienes comunes"),
+      h("p", null, X.p6),
+      h("h3", null, "Punto 7. Modificación del presupuesto para contratar la póliza"),
+      h("p", null, X.p7),
       ppTab(h, [[["Concepto"], ["Valor"]]], F.cuadro),
-      h("div", { className: "aviso aviso-info" }, h("b", null, `Valor a recaudar: ${ppP(R.falt)}`), ` (${X.per}) · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.falt, R.c))}`),
-      h("h3", null, `2. ${R.A[0].mes} a ${R.A[R.nA - 1].mes.toLowerCase()}: mientras llega la Asamblea`),
+      h("h3", null, "Punto 8. Fuente de financiación del mayor valor"),
+      h("p", null, X.p8),
+      h("h4", null, "(d) Combinación propuesta: cómo se cubre la póliza 2027"),
+      ppTab(h, [[["Fuente"], ["Valor"]]], F.combina),
+      h("h4", null, `(a) y (b): ${mes0} a ${mesN}, mientras se aprueba el presupuesto 2027`),
       h("p", null, X.introA),
       ppTab(h, [[["Mes"], ["Pago a la aseguradora"], ["Ya cubierto"], ["Falta por cubrir"]]], F.mesesA),
-      h("div", { className: "aviso aviso-info" }, h("b", null, `Falta por cubrir de ${R.A[0].mes.toLowerCase()} a ${R.A[R.nA - 1].mes.toLowerCase()}: ${ppP(R.faltA)}`), ` · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.faltA, R.c))}`),
-      h("h4", null, "Cómo se cubre: 3 opciones"),
-      ...F.porOpA.map((o, i) => h("div", { key: i, style: { border: "1px solid #e2d6c2", borderRadius: 8, padding: "10px 14px", margin: "10px 0", background: "#fff" } },
-        h("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 4 } }, o.n),
+      h("div", { className: "aviso aviso-info" }, h("b", null, `Falta por cubrir de ${mes0} a ${mesN}: ${ppP(R.faltA)}`), ` · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.faltA, R.c))}`),
+      ...F.porOpA.map((o, i) => caja(o.n,
         h("p", { style: { margin: "0 0 6px" } }, o.txt.charAt(0).toUpperCase() + o.txt.slice(1)),
         o.sust.length > 0 && h("div", { style: { background: "#f7f0e4", borderRadius: 6, padding: "6px 12px", margin: "0 0 8px" } }, h("b", null, "Sustento: por qué se pueden usar los recursos del fondo"), h("ul", { style: { margin: "4px 0 0" } }, o.sust.map((t, k) => h("li", { key: k }, t)))),
         ppTab(h, [[["Concepto"], ["Valor"]]], o.filas))),
-      h("h4", null, "Comparativo de las 3 opciones"),
-      ppTab(h, [[["Concepto"], ["1. Fondo"], ["2. Préstamo del fondo"], ["3. Cuota extraordinaria"]]], F.compA),
+      h("h4", null, "Comparativo"),
+      ppTab(h, [[["Concepto"], ["Fondo sin reposición"], ["Préstamo del fondo"], ["Cuota extraordinaria"]]], F.compA),
       h("details", { className: "pp-dest-nota", style: { margin: "10px 0" } }, h("summary", { style: { cursor: "pointer", fontWeight: 700 } }, `Ver lo que pagaría cada unidad (${F.unidadesA.length} unidades)`),
-        ppTab(h, [[["Unidad"], ["Coef. %"], ["1. Fondo"], [`2. Préstamo al mes (${R.mRA} meses)`], ["2. Préstamo total"], ["3. Cuota extraordinaria en enero"]]],
+        ppTab(h, [[["Unidad"], ["Coef. %"], ["Fondo"], [`Préstamo al mes (${R.mRA} meses)`], ["Préstamo total"], ["Cuota extraordinaria en enero"]]],
           F.unidadesA.map(u => ({ t: u.u, c: [String(u.c).replace(".", ","), 0, u.o2m, u.o2t, u.o3] })))),
       h("ul", null, X.notasA.map((t, i) => h("li", { key: i }, t))),
-      h("table", { className: "t-datos" }, h("tbody", null,
-        fC("Meses hasta la Asamblea", "", num(R.nA, v => setP("mesesA", v), 70, 1)),
-        ...R.A.map((r, i) => fC(`Pago a la aseguradora en ${r.mes.toLowerCase()} ($)`, i === 0 ? "Por defecto, la póliza anual ÷ 12. Escriba el valor del plan de pagos de la aseguradora." : "", num(r.pago, v => { let pg = R.A.map(z => z.pago); pg[i] = v; setP("pagos", pg); }, 140, 1))),
-        fC("Meses en que los propietarios devuelven el préstamo (opción 2)", "De abril a diciembre son 9 meses.", num(R.mRA, v => setP("mReintA", Math.max(1, v || 1)), 70, 1)))),
-      h("h3", null, "3. La póliza dentro del presupuesto 2027"),
+      h("h4", null, "(c) Ajuste del presupuesto 2027: abril a diciembre"),
       h("ul", null, X.pres.map((t, i) => h("li", { key: i }, t))),
-      h("h4", null, "Cómo se paga la póliza en 2027"),
       ppTab(h, [[["Periodo y fuente"], ["Valor"]]], F.pagoAnio),
-      h("h4", null, "Cuánto pesa la póliza en la cuota 2027"),
       ppTab(h, [[["Concepto"], ...M.ops.map((o, i) => [`Opción ${i + 1} del presupuesto`])]], F.enCuota),
       h("p", { className: "tenue" }, "Lo que paga la póliza en la cuota incluye el efecto del descuento por pronto pago y el 1 % del fondo de imprevistos, igual que cualquier gasto del presupuesto."),
       h("ul", null, X.presNotas.map((t, i) => h("li", { key: i }, t))),
+      h("h3", null, "Punto 9. Autorización al Consejo de Administración"),
+      h("p", null, X.p9),
       h("h3", null, "Datos del cálculo"),
       h("table", { className: "t-datos" }, h("tbody", null,
+        fC("Valor asegurado base ($)", "Póliza vigente.", num(R.P.vaBase, v => setP("vaBase", v), 170, 1)),
+        fC("Valor asegurado con índice variable ($)", "", num(R.P.vaIdx, v => setP("vaIdx", v), 170, 1)),
+        fC("Valor técnico de reconstrucción ($)", "", num(R.P.vaRec, v => setP("vaRec", v), 170, 1)),
         fC("Valor de la póliza ya cubierto para 2027 ($)", "Lo que la copropiedad ya tiene cubierto de la póliza en 2027.", num(R.ant, v => setP("cubreAnual", v), 140, 1)),
-        fC("Saldo del fondo de imprevistos ($)", `Inversión del fondo al ${R.P.fondoCorte} (Auditoría del fondo).`, num(R.P.fondo, v => setP("fondo", v), 140, 1)))));
-
+        fC("Saldo del fondo de imprevistos ($)", `Inversión del fondo al ${R.P.fondoCorte} (Auditoría del fondo).`, num(R.P.fondo, v => setP("fondo", v), 140, 1)),
+        fC("Meses hasta que se aplique el presupuesto 2027", "", num(R.nA, v => setP("mesesA", v), 70, 1)),
+        ...R.A.map((r, i) => fC(`Pago a la aseguradora en ${r.mes.toLowerCase()} ($)`, i === 0 ? "Por defecto, la póliza anual ÷ 12. Escriba el valor del plan de pagos de la aseguradora." : "", num(r.pago, v => { let pg = R.A.map(z => z.pago); pg[i] = v; setP("pagos", pg); }, 140, 1))),
+        fC("Meses en que los propietarios reponen el préstamo", "De abril a diciembre son 9 meses.", num(R.mRA, v => setP("mReintA", Math.max(1, v || 1)), 70, 1)))));
   }
   let iP = PP_PASOS.findIndex(p => p[0] === tab), sigP = iP >= 0 && iP < 3 ? PP_PASOS[iP + 1] : null;
   let guia = h("div", { className: "aviso aviso-info", style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("p", { style: { margin: 0, flex: 1 } }, PP_PASO_TXT[tab]), sigP && h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: () => { setTab(sigP[0]); window.scrollTo(0, 0); } }, "Siguiente: " + sigP[1].replace(/^\d\. /, "") + " →"));
