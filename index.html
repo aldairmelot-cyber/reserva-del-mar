@@ -1551,7 +1551,7 @@ function ppPol(M, base, cfg) {
   let c = ppCoefTipo(base), cMax = Math.max(...(base.uni ?? []).map(u => u[1]), c);
   let exp4 = 4 * (M.cuotaMes26 || 0), simple = falt <= exp4;
   let presta = Math.min(falt, P.fondo), noAlcanza = Math.max(0, falt - P.fondo);
-  let reintMes = P.mReint ? presta / P.mReint : 0, reintFac = reintMes / (1 - (M.descPct || 0));
+  let reintMes = P.mReint ? presta / P.mReint : 0, reintFac = reintMes; /* cobro aparte de la cuota ordinaria, sin descuento por pronto pago */
   let porU = (v, k) => ppR(v * k / 100, 1);
   /* A. enero a marzo, mientras llega la Asamblea: pagos a la aseguradora, lo que cubre el presupuesto vigente y de dónde sale la diferencia */
   let nA = Math.max(1, Math.min(6, +P.mesesA || 3)), mesN = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio"];
@@ -1560,7 +1560,7 @@ function ppPol(M, base, cfg) {
   let A = Array.from({ length: nA }, (_, i) => { let pago = P.pagos?.[i] != null && P.pagos[i] !== "" ? +P.pagos[i] : cuo(nueva, i), cub = cuo(ant, i); return { mes: mesN[i], pago, cub, falta: Math.max(0, pago - cub) }; });
   let pagoA = A.reduce((a, r) => a + r.pago, 0), cubA = A.reduce((a, r) => a + r.cub, 0), faltA = A.reduce((a, r) => a + r.falta, 0);
   /* opciones para lo que falta de enero a marzo: 1) el fondo lo asume, 2) préstamo del fondo que pagan los propietarios en la cuota, 3) cuota extraordinaria en enero */
-  let mRA = Math.max(1, +P.mReintA || 9), prA = faltA / (1 - (M.descPct || 0)), simpleA = faltA <= exp4;
+  let mRA = Math.max(1, +P.mReintA || 9), prA = faltA, /* lo mismo que presta el fondo: se cobra aparte de la cuota ordinaria, sin descuento por pronto pago */ simpleA = faltA <= exp4;
 
   return { uni: base.uni ?? [], A, nA, pagoA, cubA, faltA, mRA, prA, simpleA, P, m, x, ant, nueva, cubre, cuesta, falt, c, cMax, exp4, simple, presta, noAlcanza, reintMes, reintFac, porU,
     mayoria: simple ? "mayoría simple, la mitad más uno de los coeficientes representados (Ley 675, art. 45)" : "mayoría calificada del 70 % de los coeficientes (Ley 675, art. 46, num. 2)" };
@@ -1572,7 +1572,7 @@ function ppPolTexto(M, R) {
     introA: `La póliza nueva rige desde el 1 de enero de 2027 y la Asamblea se reúne en marzo. Hasta entonces ya está cubierto ${ppP(R.ant / 12)} al mes de la póliza (${ppP(R.ant)} al año). Lo que falta de esos meses (${ppP(R.faltA)}) es lo primero que hay que cubrir.`,
     opA: [
       `el fondo de imprevistos asume ${ppP(R.faltA)} y no se repone. Los propietarios no pagan nada adicional.`,
-      `el fondo presta ${ppP(R.faltA)} para pagar desde enero y los propietarios lo devuelven en ${R.mRA} meses dentro de la cuota (con el efecto del descuento por pronto pago).`,
+      `el fondo presta ${ppP(R.faltA)} para pagar desde enero y los propietarios le devuelven exactamente ese valor en ${R.mRA} cuotas mensuales (abril a diciembre), que se cobran aparte y además de la cuota ordinaria 2027, sin descuento por pronto pago.`,
       `los propietarios pagan ${ppP(R.faltA)} en enero, según su coeficiente. Necesita aprobación previa de la Asamblea.`],
     notasA: [
       "Mientras la Asamblea no decida, el pago a la aseguradora lo autoriza el Consejo de Administración y la Asamblea lo ratifica (Ley 675, art. 35).",
@@ -1581,7 +1581,7 @@ function ppPolTexto(M, R) {
     intro: "El seguro contra incendio y terremoto es obligatorio (Ley 675 de 2001, art. 15). La póliza actual no cubre toda la edificación; la nueva sí.",
     op1: R.noAlcanza ? `el fondo paga lo que alcanza (${ppP(R.presta)}) y queda en cero; faltan ${ppP(R.noAlcanza)} que deben cubrirse con otra opción.` : "el fondo paga y no se repone. Los propietarios no pagan nada adicional (reglamento, art. 78; Ley 675, art. 35).",
     op2: `cada unidad paga según su coeficiente${P.nExt > 1 ? `, en ${P.nExt} cuotas mensuales` : ", en un solo pago"}.`,
-    op3: `el fondo presta${R.noAlcanza ? ` lo que alcanza (${ppP(R.presta)})` : ""} y se le devuelve en ${P.mReint} meses dentro de la cuota ordinaria.${R.noAlcanza ? ` Faltan ${ppP(R.noAlcanza)} que deben cubrirse con otra opción.` : ""}`,
+    op3: `el fondo presta${R.noAlcanza ? ` lo que alcanza (${ppP(R.presta)})` : ""} y los propietarios se lo devuelven en ${P.mReint} cuotas mensuales, aparte y además de la cuota ordinaria, sin descuento por pronto pago.${R.noAlcanza ? ` Faltan ${ppP(R.noAlcanza)} que deben cubrirse con otra opción.` : ""}`,
     consid: [
       `El proyecto de presupuesto 2027 ya incluye la póliza nueva completa dentro de la cuota ordinaria. Si la Asamblea elige una de estas opciones, en el presupuesto la póliza debe quedar por lo ya cubierto (${ppP(R.ant)}), para no cobrarla dos veces.`,
       `Mayoría: ${R.mayoria}. El valor a recaudar ${R.simple ? "no supera" : "supera"} cuatro veces las expensas mensuales (${ppP(R.exp4)}).`],
@@ -1612,9 +1612,9 @@ function ppPolFilas(M, R) {
     { t: "Sale del fondo de imprevistos", c: [R.faltA, R.faltA, 0] },
     { t: "Se devuelve al fondo", c: [0, R.faltA, 0] },
     { t: "Pagan los propietarios", c: [0, R.prA, R.faltA] },
-    { t: "Cuándo pagan", c: ["No pagan", `En ${R.mRA} meses, en la cuota`, "En enero, un solo pago"], f: "txt" },
+    { t: "Cuándo pagan", c: ["No pagan", `${R.mRA} cuotas mensuales, además de la cuota ordinaria 2027`, "En enero, un solo pago, además de la cuota de enero"], f: "txt" },
     { t: `Apartamento con coeficiente ${cS2} %: total`, c: [0, R.porU(R.prA, R.c), R.porU(R.faltA, R.c)] },
-    { t: `Apartamento con coeficiente ${cS2} %: al mes`, c: [0, R.porU(R.prA / R.mRA, R.c), R.porU(R.faltA, R.c)], s: 1 },
+    { t: `Apartamento con coeficiente ${cS2} %: valor adicional a su cuota, por mes`, c: [0, R.porU(R.prA / R.mRA, R.c), R.porU(R.faltA, R.c)], s: 1 },
     { t: `Fondo de imprevistos al final (hoy ${ppP(P.fondo)})`, c: [P.fondo - R.faltA, P.fondo, P.fondo], r: 1 }];
   /* lo que pagaría cada unidad en cada opción */
   let nomU = k => { let m = k.match(/^(\d+[A-Z]?) T(\d)$/); return m ? `Apto ${m[1]} · Torre ${m[2]}` : bdEtq(k); };
@@ -2206,7 +2206,7 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
         fC("Meses que se calculan", "12 = el año completo. Se puede cambiar si se quiere financiar solo una parte del año.", num(R.m, v => setP("meses", v), 70, 1)),
         fC("Saldo del fondo de imprevistos ($)", `Inversión del fondo al ${R.P.fondoCorte} (Auditoría del fondo).`, num(R.P.fondo, v => setP("fondo", v), 140, 1)),
         fC("Cuotas de la cuota extraordinaria (opción 2)", "", num(R.P.nExt, v => setP("nExt", Math.max(1, v || 1)), 70, 1)),
-        fC("Meses de reintegro al fondo (opción 3)", "Se suma a la cuota ordinaria, con el efecto del descuento por pronto pago.", num(R.P.mReint, v => setP("mReint", Math.max(1, v || 1)), 70, 1)))));
+        fC("Meses de reintegro al fondo (opción 3)", "Se cobra aparte y además de la cuota ordinaria, sin descuento por pronto pago.", num(R.P.mReint, v => setP("mReint", Math.max(1, v || 1)), 70, 1)))));
 
   }
   let iP = PP_PASOS.findIndex(p => p[0] === tab), sigP = iP >= 0 && iP < 3 ? PP_PASOS[iP + 1] : null;
