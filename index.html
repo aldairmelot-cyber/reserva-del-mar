@@ -1543,10 +1543,12 @@ function ppFilasUnidad(M, uni) {
    (reglamento, art. 40). El faltante de esos meses se financia con: 1) fondo de imprevistos, 2) cuota extraordinaria,
    3) préstamo del fondo que se reintegra con el presupuesto 2027. */
 var PP_POL_CTA = "51302001";
-var PP_POL_DEF = { costo: 137889657, meses: 3, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 9 };
+var PP_POL_DEF = { meses: 3, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 9 };
 function ppPol(M, base, cfg) {
   let P = { ...PP_POL_DEF, ...(cfg.pol ?? {}) }, x = M.gastos.find(g => g.c === PP_POL_CTA) ?? { p26: 0, v27: 0, porque: "" };
-  let ant = x.p26 || 0, nueva = x.v27 || 0, antMes = ant / 12, nuevaMes = nueva / 12;
+  /* valor exacto de la póliza nueva (valor fijo del rubro) y costo de los meses sin presupuesto nuevo: póliza anual ÷ 12 × meses */
+  let ant = x.p26 || 0, nueva = x.b === "val" && +x.v ? +x.v : x.v27 || 0, antMes = ant / 12, nuevaMes = nueva / 12;
+  P.costo = Math.round(nueva / 12 * (+P.meses || 0));
   let cubre = antMes * P.meses, falt = Math.max(0, P.costo - cubre);
   let c = ppCoefTipo(base), cMax = Math.max(...(base.uni ?? []).map(u => u[1]), c), cMin = Math.min(...(base.uni ?? []).filter(u => u[1] > 0.05).map(u => u[1]), c);
   let exp4 = 4 * (M.cuotaMes26 || 0), simple = falt <= exp4;
@@ -1581,7 +1583,7 @@ function ppPolFilas(M, R) {
     { t: "Mayor valor de la póliza", c: [R.mayor, R.mayor / 12], s: 1 },
     { t: "Variación", c: [R.ant ? ppSig(R.nueva / R.ant - 1) : "—", ""], f: "txt" }];
   let falt = [
-    { t: `Costo de asegurar enero a marzo con la póliza nueva`, c: [P.costo] },
+    { t: `Costo de la póliza nueva por ${P.meses} meses (${ppP(R.nueva)} ÷ 12 × ${P.meses})`, c: [P.costo] },
     { t: `Menos: lo que cubre el presupuesto vigente (${P.meses} × ${ppP(R.antMes)})`, c: [-R.cubre] },
     { t: "Faltante a financiar", c: [R.falt], r: 1 }];
   let ops = [
@@ -2140,7 +2142,7 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
   /* 7. póliza: financiación de enero a marzo */
   let vPol = null;
   if (tab === "pol") {
-    let R = ppPol(M, base, cfg), X = ppPolTexto(M, R), F = ppPolFilas(M, R), setP = (k, v) => guardar({ ...cfg, pol: { ...R.P, [k]: v } });
+    let R = ppPol(M, base, cfg), X = ppPolTexto(M, R), F = ppPolFilas(M, R), setP = (k, v) => guardar({ ...cfg, pol: { ...cfg.pol, costo: void 0, [k]: v } });
     let bajarPol = async () => { try { await BL(ses, "Poliza_2027_financiacion_enero_marzo.pdf", await en(ppPolDoc(M, base, cfg, config)), notificar); } catch (e) { notificar("error", "No se pudo generar el PDF: " + e.message); } };
     vPol = h("section", { className: "panel" },
       h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("h2", { style: { flex: 1, margin: 0 } }, "Póliza de seguros 2027: financiación de enero a marzo"), h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: bajarPol }, "PDF para la Asamblea extraordinaria")),
@@ -2148,7 +2150,6 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
       ppTab(h, [[["Concepto"], ["Al año"], ["Al mes"]]], F.poliza),
       h("h3", null, "2. El faltante de enero a marzo"), h("p", null, X.problema),
       h("table", { className: "t-datos" }, h("tbody", null,
-        h("tr", null, h("td", null, "Costo de asegurar enero a marzo con la póliza nueva ($)"), h("td", { className: "a-right" }, num(R.P.costo, v => setP("costo", v), 140, 1))),
         h("tr", null, h("td", null, "Meses sin presupuesto nuevo (hasta la Asamblea)"), h("td", { className: "a-right" }, num(R.P.meses, v => setP("meses", v), 70, 1))))),
       ppTab(h, [[["Concepto"], ["Valor"]]], F.falt),
       h("div", { className: "aviso aviso-info" }, h("b", null, `Faltante a financiar: ${ppP(R.falt)}`), ` · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.falt, R.c))}`),
