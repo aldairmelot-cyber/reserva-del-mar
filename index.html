@@ -1559,19 +1559,18 @@ function ppPol(M, base, cfg) {
 function ppPolTexto(M, R) {
   let P = R.P, cS = String(R.c).replace(".", ",");
   return {
-    intro: `La Ley 675 de 2001, artículo 15, parágrafo 1, obliga a la copropiedad a asegurar los bienes comunes contra incendio y terremoto. La póliza vigente no asegura el 100 % de la edificación: con un valor asegurado inferior al real, ante un siniestro la aseguradora indemniza solo en proporción a lo asegurado y la diferencia la asumirían los propietarios. La nueva póliza, con vigencia del 1 de enero al 31 de diciembre de 2027, asegura la totalidad de la edificación.`,
-    problema: `La póliza debe quedar contratada desde el 1 de enero de 2027, pero la Asamblea se reúne en marzo. Mientras la Asamblea no apruebe el presupuesto 2027, se factura con el presupuesto 2026 (reglamento, art. 40), que solo tiene ${ppP(R.antMes)} al mes para la póliza. La diferencia de enero a ${["", "enero", "febrero", "marzo", "abril", "mayo", "junio"][P.meses] || P.meses + " meses"} debe financiarse con una fuente que apruebe la Asamblea.`,
-    op1: `El fondo de imprevistos paga el faltante (${ppP(R.falt)}) y no se repone. Sustento: el fondo atiende gastos imprevistos y el déficit presupuestal anual ordinario (reglamento, art. 78); su uso requiere aprobación de la Asamblea (Ley 675, art. 35). Los propietarios no pagan nada adicional.`,
-    op2: `Se cobra una cuota extraordinaria de ${ppP(R.falt)}, repartida según el coeficiente de cada unidad${P.nExt > 1 ? `, en ${P.nExt} cuotas mensuales` : ", en un solo pago"}. Como se recauda después de la Asamblea, el pago de enero necesita un puente transitorio (el fondo o la financiación de la prima con la aseguradora) que se reintegra con lo recaudado.`,
-    op3: `El fondo de imprevistos presta el faltante para pagar la póliza desde enero, y el presupuesto 2027 incluye su reintegro en ${P.mReint} meses (${ppP(R.reintMes)} al mes). El fondo queda repuesto al cierre del año. La cuota ordinaria incluye ese reintegro.`,
+    intro: "El seguro contra incendio y terremoto es obligatorio (Ley 675 de 2001, art. 15). La póliza actual no cubre toda la edificación; la nueva sí, desde el 1 de enero de 2027.",
+    problema: `La póliza nueva rige desde el 1 de enero; la Asamblea es en marzo. Hasta entonces el presupuesto vigente solo trae ${ppP(R.antMes)} al mes para la póliza (reglamento, art. 40).`,
+    op1: "el fondo paga y no se repone. Los propietarios no pagan nada adicional (reglamento, art. 78; Ley 675, art. 35).",
+    op2: `cada unidad paga según su coeficiente${P.nExt > 1 ? `, en ${P.nExt} cuotas` : ", en un solo pago"}. Para pagar en enero se necesita un puente mientras se recauda.`,
+    op3: `el fondo presta hoy y se le devuelve en ${P.mReint} meses dentro de la cuota del presupuesto 2027.`,
     consid: [
-      `El pago de enero ocurre antes de la Asamblea: debe quedar autorizado por el Consejo de Administración, con ratificación de la Asamblea en marzo, o financiarse con la aseguradora hasta esa fecha.`,
-      `Si la Asamblea aprueba el presupuesto 2027 en marzo y la nueva cuota se factura desde abril, a los meses de enero a marzo también les falta el resto del aumento del presupuesto, no solo el de la póliza. La Asamblea debe decidir si la cuota 2027 se aplica con retroactivo desde enero.`,
-      `La cuantía del faltante (${ppP(R.falt)}) ${R.simple ? "no supera" : "supera"} cuatro veces las expensas mensuales (${ppP(R.exp4)}): ${R.mayoria.charAt(0).toLowerCase() + R.mayoria.slice(1)}.`],
+      "El pago de enero ocurre antes de la Asamblea: lo autoriza el Consejo y la Asamblea lo ratifica en marzo.",
+      `Mayoría: ${R.mayoria.charAt(0).toLowerCase() + R.mayoria.slice(1)}. El faltante ${R.simple ? "no supera" : "supera"} cuatro veces las expensas mensuales (${ppP(R.exp4)}).`],
     prop: [
-      `Opción 1: «La Asamblea aprueba destinar ${ppP(R.falt)} del fondo de imprevistos para cubrir la diferencia de la póliza de seguros de enero a marzo de 2027, sin reintegro.»`,
-      `Opción 2: «La Asamblea aprueba una cuota extraordinaria de ${ppP(R.falt)}, distribuida según el coeficiente de copropiedad${P.nExt > 1 ? `, pagadera en ${P.nExt} cuotas mensuales` : ", pagadera en un solo pago"}, para cubrir la diferencia de la póliza de seguros de enero a marzo de 2027.»`,
-      `Opción 3: «La Asamblea aprueba que el fondo de imprevistos preste ${ppP(R.falt)} para cubrir la diferencia de la póliza de seguros de enero a marzo de 2027, y que el presupuesto 2027 incluya su reintegro al fondo en ${P.mReint} cuotas mensuales de ${ppP(R.reintMes)}.»`],
+      `Opción 1: destinar ${ppP(R.falt)} del fondo de imprevistos, sin reintegro.`,
+      `Opción 2: cuota extraordinaria de ${ppP(R.falt)} por coeficiente${P.nExt > 1 ? `, en ${P.nExt} cuotas mensuales` : ", en un solo pago"}.`,
+      `Opción 3: préstamo del fondo de ${ppP(R.falt)}, reintegrado en ${P.mReint} cuotas mensuales de ${ppP(R.reintMes)} dentro del presupuesto 2027.`],
     ej: cS };
 }
 function ppPolFilas(M, R) {
@@ -1620,7 +1619,7 @@ function ppPolDoc(M, base, cfg, config) {
     sec("pol_pol", "La póliza", "2. LA PÓLIZA: POR QUÉ CAMBIA", "Seguro de bienes comunes contra incendio y terremoto (Ley 675 de 2001, art. 15)", [
       P(X.intro),
       T([col("CONCEPTO", 52, "left"), col("AL AÑO", 24), col("AL MES", 24)], F.poliza.map(fil)),
-      ...(R.x.porque ? [P(R.x.porque)] : [])]),
+    ]),
     sec("pol_fal", "Faltante", "3. EL FALTANTE DE ENERO A MARZO", "Lo que no alcanza a cubrir el presupuesto vigente", [
       P(X.problema),
       T([col("CONCEPTO", 70, "left"), col("VALOR", 30)], F.falt.map(fil)),
@@ -2147,12 +2146,12 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
       h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("h2", { style: { flex: 1, margin: 0 } }, "Póliza de seguros 2027: financiación de enero a marzo"), h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: bajarPol }, "PDF para la Asamblea extraordinaria")),
       h("h3", null, "1. Por qué cambia la póliza"), h("p", null, X.intro),
       ppTab(h, [[["Concepto"], ["Al año"], ["Al mes"]]], F.poliza),
-      R.x.porque && h("p", { className: "tenue" }, R.x.porque),
       h("h3", null, "2. El faltante de enero a marzo"), h("p", null, X.problema),
       h("table", { className: "t-datos" }, h("tbody", null,
         h("tr", null, h("td", null, "Costo de asegurar enero a marzo con la póliza nueva ($)"), h("td", { className: "a-right" }, num(R.P.costo, v => setP("costo", v), 140, 1))),
         h("tr", null, h("td", null, "Meses sin presupuesto nuevo (hasta la Asamblea)"), h("td", { className: "a-right" }, num(R.P.meses, v => setP("meses", v), 70, 1))))),
       ppTab(h, [[["Concepto"], ["Valor"]]], F.falt),
+      h("div", { className: "aviso aviso-info" }, h("b", null, `Faltante a financiar: ${ppP(R.falt)}`), ` · apartamento con coeficiente ${X.ej} %: ${ppP(R.porU(R.falt, R.c))}`),
       h("h3", null, "3. Opciones de financiación"),
       h("ul", null, h("li", null, h("b", null, "Opción 1. Fondo de imprevistos: "), X.op1), h("li", null, h("b", null, "Opción 2. Cuota extraordinaria: "), X.op2), h("li", null, h("b", null, "Opción 3. Préstamo del fondo: "), X.op3)),
       h("table", { className: "t-datos" }, h("tbody", null,
@@ -2161,7 +2160,7 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
         h("tr", null, h("td", null, "Meses de reintegro al fondo (opción 3)", h("div", { className: "tenue" }, "De abril a diciembre son 9 meses. Se suma a la cuota ordinaria, con el efecto del descuento por pronto pago.")), h("td", { className: "a-right" }, num(R.P.mReint, v => setP("mReint", Math.max(1, v || 1)), 70, 1))))),
       ppTab(h, [[["Concepto"], ["1. Fondo de imprevistos"], ["2. Cuota extraordinaria"], ["3. Préstamo del fondo"]]], F.ops.filter(f => f.f !== "txt")),
       h("h3", null, "4. Consideraciones"), h("ul", null, X.consid.map((t, i) => h("li", { key: i }, t))),
-      h("h3", null, "5. Proposiciones para votación"), h("ul", null, X.prop.map((t, i) => h("li", { key: i }, t))));
+      h("h3", null, "5. Qué se vota"), h("ul", null, X.prop.map((t, i) => h("li", { key: i }, t))));
   }
   let iP = PP_PASOS.findIndex(p => p[0] === tab), sigP = iP >= 0 && iP < 3 ? PP_PASOS[iP + 1] : null;
   let guia = h("div", { className: "aviso aviso-info", style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("p", { style: { margin: 0, flex: 1 } }, PP_PASO_TXT[tab]), sigP && h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: () => { setTab(sigP[0]); window.scrollTo(0, 0); } }, "Siguiente: " + sigP[1].replace(/^\d\. /, "") + " →"));
