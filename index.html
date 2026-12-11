@@ -1554,7 +1554,9 @@ function ppPol(M, base, cfg) {
   let porU = (v, k) => ppR(v * k / 100, 1);
   /* A. enero a marzo, mientras llega la Asamblea: pagos a la aseguradora, lo que cubre el presupuesto vigente y de dónde sale la diferencia */
   let nA = Math.max(1, Math.min(6, +P.mesesA || 3)), mesN = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio"];
-  let A = Array.from({ length: nA }, (_, i) => { let pago = P.pagos?.[i] != null && P.pagos[i] !== "" ? +P.pagos[i] : Math.round(nueva / 12), cub = Math.round(ant / 12); return { mes: mesN[i], pago, cub, falta: Math.max(0, pago - cub) }; });
+  /* valores por defecto: la póliza anual ÷ 12 por mes; el último mes absorbe el redondeo para que el total cuadre con anual ÷ 12 × meses */
+  let cuo = (tot, i) => Math.round(tot * (i + 1) / 12) - Math.round(tot * i / 12);
+  let A = Array.from({ length: nA }, (_, i) => { let pago = P.pagos?.[i] != null && P.pagos[i] !== "" ? +P.pagos[i] : cuo(nueva, i), cub = cuo(ant, i); return { mes: mesN[i], pago, cub, falta: Math.max(0, pago - cub) }; });
   let pagoA = A.reduce((a, r) => a + r.pago, 0), cubA = A.reduce((a, r) => a + r.cub, 0), faltA = A.reduce((a, r) => a + r.falta, 0);
   let caja = +P.caja || 0, aseg = +P.aseg || 0, fondoA = P.fondoA != null && P.fondoA !== "" ? +P.fondoA : Math.max(0, faltA - caja - aseg);
   let asigA = fondoA + caja + aseg, porAsig = faltA - asigA;
