@@ -973,6 +973,8 @@ var ppP = v => "$ " + pe(Math.round(v || 0));
 var ppPct = (v, d = 1) => (v == null || !isFinite(v) ? "—" : (v * 100).toFixed(d).replace(".", ",") + " %");
 /* manilla por temporadas: fechas de temporada alta 2027 en Santa Marta y peso de esas fechas en el ingreso por manillas
    (medido con las ventas diarias de 2024: 30 % del ingreso en 85 días) */
+// Peso de la temporada alta en el ingreso por manillas: dato de ventas reales (2024, ventas diarias completas: 30,2 %). Fijo: no lo edita el usuario.
+var PP_TEMP_PESO = 30;
 var PP_TEMP_FECHAS = [["Fin de año", "1 al 11 de enero de 2027 (hasta el lunes festivo de Reyes)", 11], ["Semana Santa", "19 al 28 de marzo de 2027 (incluye el lunes festivo de San José)", 10], ["Vacaciones de mitad de año", "12 de junio al 18 de julio de 2027 (incluye los puentes del 5 y el 12 de julio)", 37], ["Receso escolar de octubre", "9 al 18 de octubre de 2027 (semana anterior al festivo del 18 de octubre, Decreto 1373 de 2007)", 10], ["Fin de año", "15 al 31 de diciembre de 2027", 17]];
 var PP_TEMP_ALTA = [10, 15, 20];
 var ppManV = o => o.temp ? `${ppP(o.precio27)} · temporada ${ppP(o.precioAlta)}` : o.precio27 || null;
@@ -1093,7 +1095,7 @@ function ppCalc(base, cfgIn) {
   let precio26 = +cfg.precio26 || (vm26 ? ppR(vm26.precio, 100) : 0);
   let unid26 = vm26 && vm26.sub ? Math.round(vm26.u * manProy / vm26.sub) : null;
   cfg.op = PP_DEF.op.map((d, i) => ({ ...d, ...(cfgIn.op?.[i] ?? {}), nombre: d.nombre }));
-  let T = cfg.temp ?? {}, tOn = !!T.on, tw = tOn ? Math.min(1, Math.max(0, (T.peso != null && T.peso !== "" ? +T.peso : 30) / 100)) : 0;
+  let T = cfg.temp ?? {}, tOn = !!T.on, tw = tOn ? PP_TEMP_PESO / 100 : 0;
   let ops = cfg.op.map((o, i) => {
     let pm = o.pct != null && o.pct !== "" ? +o.pct / 100 : o.idx === "sml" ? sml : ipc, cr = (+cfg.crec || 0) / 100;
     let pPer = o.per != null && o.per !== "" ? +o.per / 100 : sml, pGas = o.gas != null && o.gas !== "" ? +o.gas / 100 : ipc;
@@ -1238,11 +1240,16 @@ function ppOpcionesPanel(h, M, base, cfg, guardar, soloLectura) {
         h("div", { style: { fontWeight: 700, marginBottom: 6 } }, "Precio de la manilla"),
         h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } }, bt(!on, "El mismo precio todo el año", !1), bt(on, "Opciones 2 y 3 por temporadas (la 1 fija)", !0)),
         on && h(Ve.Fragment, null,
-          h("p", { className: "tenue", style: { margin: "8px 0", fontSize: 13 } }, `La opción 1 mantiene un precio fijo todo el año, como hoy. En las opciones 2 y 3 el precio de temporada baja aplica todo el año, salvo estas fechas, en las que rige el de temporada alta. En 2024 esas fechas reunieron el ${String(+(T.peso ?? 30)).replace(".", ",")} % del ingreso por manillas; con ese peso se calcula el ingreso de cada opción.`),
+          h("p", { className: "tenue", style: { margin: "8px 0", fontSize: 13 } }, "La opción 1 mantiene un precio fijo todo el año, como hoy. En las opciones 2 y 3 el precio de temporada baja aplica todo el año, salvo estas fechas, en las que rige el de temporada alta."),
           h("table", { className: "t-datos", style: { maxWidth: 820 } }, h("thead", null, h("tr", null, h("th", null, "Temporada alta"), h("th", null, "Fechas en que rige el precio de temporada"), h("th", { className: "a-right" }, "Días"))),
             h("tbody", null, PP_TEMP_FECHAS.map((f, k) => h("tr", { key: k }, h("td", null, f[0]), h("td", null, f[1]), h("td", { className: "a-right num" }, f[2]))),
               h("tr", { style: { fontWeight: 700 } }, h("td", null, "Total"), h("td", null, "El resto del año rige el precio de temporada baja"), h("td", { className: "a-right num" }, PP_TEMP_FECHAS.reduce((a, f) => a + f[2], 0))))),
-          h("label", { style: { display: "inline-flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13 } }, "Peso de la temporada alta en el ingreso por manillas", soloLectura ? `${T.peso ?? 30} %` : h("span", null, h("input", { type: "number", step: 0.5, className: "num a-right", style: { width: 70 }, value: T.peso ?? 30, onChange: e => setT({ peso: e.target.value === "" ? null : +e.target.value }) }), " %"))));
+          h("div", { style: { marginTop: 10, fontSize: 13, lineHeight: 1.5, maxWidth: 820 } },
+            h("div", { style: { fontWeight: 700, marginBottom: 4 } }, `Peso de la temporada alta en el ingreso por manillas: ${String(PP_TEMP_PESO).replace(".", ",")} %`),
+            h("p", { style: { margin: "4px 0" } }, `Del total de dinero que la copropiedad recibe en un año por venta de manillas, el ${String(PP_TEMP_PESO).replace(".", ",")} % se recauda en los ${PP_TEMP_FECHAS.reduce((a, f) => a + f[2], 0)} días de temporada alta y el ${String(100 - PP_TEMP_PESO).replace(".", ",")} % en los ${365 - PP_TEMP_FECHAS.reduce((a, f) => a + f[2], 0)} días restantes. Esos días son el ${Math.round(PP_TEMP_FECHAS.reduce((a, f) => a + f[2], 0) / 365 * 100)} % del año, pero aportan más ingreso porque llegan más turistas: en un día de temporada alta se venden en promedio 1,35 veces las manillas de un día normal.`),
+            h("p", { style: { margin: "4px 0" } }, h("b", null, "Cómo se usa. "), `En las opciones 2 y 3 cada alza de precio se pondera por la parte del ingreso que corresponde a su temporada. Por ejemplo, si la manilla sube 15 % solo en temporada alta, el ingreso anual por manillas no sube 15 %: sube ${String(Math.round(PP_TEMP_PESO * 15) / 100).replace(".", ",")} %, porque el ${String(PP_TEMP_PESO).replace(".", ",")} % del ingreso aumenta 15 % y el resto se mantiene igual.`),
+            h("p", { style: { margin: "4px 0" } }, h("b", null, "De dónde sale. "), "Se midió con las ventas diarias de 2024, el único año con registro completo día por día: en esas fechas se recaudó el 30,2 % del ingreso anual por manillas. En 2023 el resultado fue 25,7 %, pero ese año faltan registros de algunos días. Desde julio de 2025 las manillas se contabilizan con un registro mensual, por lo que no es posible medirlo por fechas."),
+            h("p", { style: { margin: "4px 0" } }, h("b", null, "Por qué es fijo. "), "Es un dato de las ventas reales, no una decisión del Consejo, y no cambia cuando cambian los precios: mide en qué parte del año se venden las manillas. Lo que el Consejo decide es cuánto sube el precio en cada temporada; la app aplica después esos precios sobre este peso."))));
     })(),
     h("div", { className: "tabla-scroll" }, h("table", { className: "t-datos pp-t" },
       h("thead", null, h("tr", null, h("th", null, ""), ...M.ops.map(o => th(o.nombre)))),
