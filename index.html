@@ -1542,7 +1542,7 @@ function ppFilasUnidad(M, uni) {
    Lo que ya cubre el presupuesto vigente − lo que cuesta la póliza nueva = lo que falta por cubrir (valor a recaudar).
    Opciones: 1) fondo de imprevistos, 2) cuota extraordinaria, 3) préstamo del fondo que se reintegra en la cuota. */
 var PP_POL_CTA = "51302001";
-var PP_POL_DEF = { cubreAnual: 167772793, meses: 12, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 12 };
+var PP_POL_DEF = { cubreAnual: 165772793, meses: 12, fondo: 478879908, fondoCorte: "31 de octubre de 2026", nExt: 1, mReint: 12 };
 function ppPol(M, base, cfg) {
   let P = { ...PP_POL_DEF, ...(cfg.pol ?? {}) }, x = M.gastos.find(g => g.c === PP_POL_CTA) ?? { p26: 0, v27: 0 };
   /* lo que ya está cubierto para 2027 (dato del usuario); si se borra, se usa el presupuesto 2026 de la póliza */
