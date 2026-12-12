@@ -7426,6 +7426,8 @@ var PRES_CSS = `.pres{position:fixed;inset:0;z-index:99999;background:#fff;displ
 .pres-hoja .p-tabla td{font-size:inherit!important;font-family:inherit!important}
 .pres-hoja .p-tabla th{font-size:11px}
 .pres-hoja .p-tabla .gris{font-size:.9em}
+.pres-print{display:none}
+@media print{@page{size:13.333in 7.5in;margin:0}html,body{background:#fff!important;overflow:visible!important;height:auto!important}body>*:not(.pres-host){display:none!important}.pres{position:static!important;display:block!important;inset:auto}.pres>*:not(.pres-print){display:none!important}.pres-print{display:block}.pres-pg{width:1280px;height:720px;position:relative;overflow:hidden;break-after:page;page-break-after:always}.pres-pg:last-child{break-after:auto;page-break-after:auto}.pres-pg .pres-hoja{position:absolute;left:40px;top:28px;width:1000px;transform:scale(1.2);transform-origin:top left}.pres-pgn{position:absolute;right:40px;bottom:12px;font-size:12px;color:#8a8a8a}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media (max-width:640px){.pres-pie{gap:6px;padding:6px 8px}.pres-pie b{display:none}.pres-pie select{max-width:130px}.pres-pie button{padding:5px 9px}.pres-panel{padding:12px 14px 4px}}`;
 /* presentación en flujo continuo: el contenido corre seguido, como en el PDF, y solo pasa a la siguiente lámina
    cuando ya no cabe en la pantalla (no parte un renglón de tabla; repite el encabezado de la tabla al continuar) */
@@ -7466,6 +7468,7 @@ function presPaginar(med, Hcap) {
 function PresDoc({ doc, cerrar }) {
   let h = Ve.createElement, P = Ve.useMemo(() => presPartes(doc), [doc]);
   let vp = Ve.useRef(null), hoja = Ve.useRef(null), med = Ve.useRef(null);
+  let medP = Ve.useRef(null), [imp, setImp] = Ve.useState(0), [layP, setLayP] = Ve.useState(null);
   let [i, setI] = Ve.useState(0), [k, setK] = Ve.useState(1), [tam, setTam] = Ve.useState(0), [dim, setDim] = Ve.useState(null), [lay, setLay] = Ve.useState(null);
   let D = Ve.useMemo(() => [{ tipo: "portada" }, ...(lay ? lay.pages.map(pg => ({ tipo: "contenido", pg })) : [])], [lay]);
   let ir = n => setI(x => Math.max(0, Math.min(D.length - 1, typeof n === "function" ? n(x) : n)));
@@ -7494,21 +7497,27 @@ function PresDoc({ doc, cerrar }) {
   }, [n, dim, lay]);
   let panel = (p, key, cont, hijos) => h("div", { key, className: "pres-panel" }, h("div", { className: "pres-kicker" }, p.kicker), h("h2", { className: "pres-tit" }, p.titulo + (cont ? " (continuación)" : "")), hijos);
   let bloque = (p, b, j, filas, cont) => h("div", { key: j, "data-b": j }, b.tipo === "tabla" ? h(vI, { t: filas ? { ...b, etiqueta: cont ? "" : b.etiqueta, filas } : b, onDrill: () => 0 }) : h(bI, { p: b, sec: p.sec }));
-  let lamina = ([a, z]) => {
+  let lamina = ([a, z], L = lay) => {
     let G = [];
-    for (let x = a; x <= z; x++) { let u = lay.U[x], g = G[G.length - 1]; if (!g || g.s !== u.s) G.push(g = { s: u.s, cont: u.k !== "h", B: [] }); if (u.k === "h") continue; let bb = g.B[g.B.length - 1]; if (!bb || bb.b !== u.b) g.B.push(bb = { b: u.b, r0: u.r, r1: u.r }); else bb.r1 = u.r; }
+    for (let x = a; x <= z; x++) { let u = L.U[x], g = G[G.length - 1]; if (!g || g.s !== u.s) G.push(g = { s: u.s, cont: u.k !== "h", B: [] }); if (u.k === "h") continue; let bb = g.B[g.B.length - 1]; if (!bb || bb.b !== u.b) g.B.push(bb = { b: u.b, r0: u.r, r1: u.r }); else bb.r1 = u.r; }
     return G.map((g, gi) => { let p = P[g.s]; return panel(p, gi, g.cont, g.B.map((bb, j) => { let b = p.bloques[bb.b]; if (b.tipo !== "tabla" || bb.r0 == null) return bloque(p, b, j); let F = b.filas.slice(bb.r0, bb.r1 + 1), cont = bb.r0 > 0; if (cont) while (F.length > 1 && F[0].estilo === "blank") F = F.slice(1); return bloque(p, b, j, F, cont); })); });
   };
-  let cuerpo = d.tipo === "portada"
-    ? h("div", { className: "pres-port" }, doc.logo && typeof doc.logo === "string" && h("img", { src: doc.logo, alt: "" }),
+  let portada = () => h("div", { className: "pres-port" }, doc.logo && typeof doc.logo === "string" && h("img", { src: doc.logo, alt: "" }),
         h("div", { className: "e" }, doc.entidad), doc.nit && h("div", { className: "n" }, doc.nit),
         h("div", { className: "t" }, doc.presTitulo || (doc.secciones?.length === 1 ? doc.secciones[0].titulo : "ESTADOS FINANCIEROS") || ""),
         ...(doc.presSubs || (doc.secciones?.[0]?.subtitulos) || []).map((x, j) => h("div", { key: j, className: "s" }, x)),
-        h("div", { className: "l" }, (doc.leyendas || []).join(" · ")))
-    : lamina(d.pg);
+        h("div", { className: "l" }, (doc.leyendas || []).join(" · ")));
+  let cuerpo = d.tipo === "portada" ? portada() : lamina(d.pg);
+  /* descargar: arma las láminas en tamaño fijo 16:9 (1280 × 720) y abre Imprimir → Guardar como PDF */
+  Ve.useLayoutEffect(() => { if (imp && !layP && medP.current) setLayP(presPaginar(medP.current, 545)); }, [imp, layP]);
+  Ve.useEffect(() => { if (!imp || !layP) return; let fin = () => { setImp(0); setLayP(null); }; window.addEventListener("afterprint", fin, { once: !0 }); let t = setTimeout(() => { let tt = document.title; document.title = (doc.presTitulo || doc.secciones?.[0]?.titulo || "Presentacion").replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim(); window.print(); document.title = tt; }, 400); return () => { clearTimeout(t); window.removeEventListener("afterprint", fin); }; }, [imp, layP]);
+  let pagsP = layP ? [null, ...layP.pages] : [];
+
   let indice = D.map((x, j) => { if (x.tipo === "portada") return [j, "Portada"]; let u = lay.U[x.pg[0]]; return [j, P[u.s].kicker + (u.k === "h" ? "" : " (cont.)")]; });
   return h("div", { className: "pres", role: "dialog", "aria-label": "Presentación" },
     h("style", null, PRES_CSS),
+    imp && !layP && h("div", { ref: medP, className: "pres-hoja", "aria-hidden": "true", style: { width: 1000, visibility: "hidden", position: "absolute", left: -100000, top: 0, transform: "none", pointerEvents: "none" } }, P.map((p, si) => panel(p, si, !1, p.bloques.map((b, j) => bloque(p, b, j))))),
+    layP && h("div", { className: "pres-print" }, pagsP.map((pg, j) => h("div", { key: j, className: "pres-pg" }, h("div", { className: "pres-hoja" }, pg ? lamina(pg, layP) : portada()), h("div", { className: "pres-pgn" }, `${j + 1} / ${pagsP.length}`)))),
     h("div", { className: "pres-barra", style: { width: ((n + 1) / D.length * 100) + "%" } }),
     h("div", { className: "pres-vp", ref: vp, onClick: e => { if (e.target.closest("button,a,select")) return; let r = vp.current.getBoundingClientRect(); ir(x => x + (e.clientX < r.left + r.width / 3 ? -1 : 1)); } },
       dim && h("div", { ref: med, className: "pres-hoja", "aria-hidden": "true", style: { width: dim.W0, visibility: "hidden", left: -100000, top: 0, transform: "none", pointerEvents: "none" } }, P.map((p, si) => panel(p, si, !1, p.bloques.map((b, j) => bloque(p, b, j))))),
@@ -7520,12 +7529,13 @@ function PresDoc({ doc, cerrar }) {
       h("span", null, `${n + 1} / ${D.length}`),
       h("button", { type: "button", onClick: () => ir(x => x - 1), disabled: n === 0, title: "Anterior (←)" }, "◀"),
       h("button", { type: "button", onClick: () => ir(x => x + 1), disabled: n === D.length - 1, title: "Siguiente (→)" }, "▶"),
+      h("button", { type: "button", title: "Descargar las diapositivas: en la ventana de imprimir, elija «Guardar como PDF»", disabled: !!imp, onClick: () => { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => 0); setLayP(null); setImp(1); } }, imp ? "Preparando…" : "⬇ Descargar PDF"),
       h("button", { type: "button", title: "Pantalla completa", onClick: () => { let el = document.querySelector(".pres"); document.fullscreenElement ? document.exitFullscreen?.() : el?.requestFullscreen?.().catch(() => 0); } }, "⛶"),
       h("button", { type: "button", onClick: cerrar, title: "Salir (Esc)" }, "Salir ✕")));
 }
 function presentarDoc(doc, secId) {
   if (!doc?.secciones?.length) return;
-  let host = document.createElement("div"); document.body.appendChild(host);
+  let host = document.createElement("div"); host.className = "pres-host"; document.body.appendChild(host);
   let root = l8.createRoot(host), cerrar = () => { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => 0); root.unmount(); host.remove(); };
   root.render(Ve.createElement(PresDoc, { doc, secId, cerrar }));
   try { host.requestFullscreen?.().catch(() => 0); } catch { }
