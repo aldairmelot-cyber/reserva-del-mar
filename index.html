@@ -1703,7 +1703,8 @@ function ppPolDoc(M, base, cfg, config) {
     { ...sec("pol_uni", "Por unidad", "ANEXO. LO QUE PAGARÍA CADA UNIDAD DE ENERO A MARZO", `Falta por cubrir ${ppP(R.faltA)}, repartido por coeficiente`, [
       T([col("UNIDAD", 30, "left"), col("COEF. %", 10), col("OPCIÓN 1", 12), col(`OPCIÓN 2\nAL MES (${R.mRA})`, 16), col("OPCIÓN 2\nTOTAL", 16), col("OPCIÓN 3\nENERO", 16)],
         F.unidadesA.map(u => ({ estilo: "detalle", celdas: [or(u.u), or(String(u.c).replace(".", ",")), or("-"), er(u.o2m), er(u.o2t), er(u.o3)] })).concat([{ estilo: "totalDoble", celdas: [or(`Total (${F.unidadesA.length} unidades)`), or(F.totU.c), or("-"), er(F.totU.o2m), er(F.totU.o2t), er(F.totU.o3)] }]))]), paginaNueva: !0 }];
-  return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, secciones: secc, leyendas: [] };
+  return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, secciones: secc, leyendas: [],
+    presTitulo: "ASAMBLEA GENERAL EXTRAORDINARIA DE PROPIETARIOS", presSubs: ["Póliza de bienes comunes 2027", "Puntos 5 a 9 del orden del día", `Primera convocatoria: ${Pp.asamblea}`] };
 }
 /* cálculo del peso de la temporada alta (dic-2025 a nov-2026): manillas azules por mes (informes «Ventas por producto» de WO)
    y parte de cada mes en fechas de temporada alta según las ventas diarias de 2024 */
@@ -2220,11 +2221,12 @@ let vGas = h("section", { className: "panel" }, h("h2", null, "Gastos 2027"),
   if (tab === "pol") {
     let R = ppPol(M, base, cfg), F = ppPolFilas(M, R), X = F.X, setP = (k, v) => guardar({ ...cfg, pol: { ...cfg.pol, costo: void 0, [k]: v } });
     let bajarPol = async () => { try { await BL(ses, "Asamblea_extraordinaria_poliza_2027.pdf", await en(ppPolDoc(M, base, cfg, config)), notificar); } catch (e) { notificar("error", "No se pudo generar el PDF: " + e.message); } };
+    let presPol = () => { try { presentarDoc(ppPolDoc(M, base, cfg, config)); } catch (e) { notificar("error", "No se pudo abrir la presentación: " + e.message); } };
     let fC = (t, ayuda, ctl) => h("tr", null, h("td", null, t, ayuda && h("div", { className: "tenue" }, ayuda)), h("td", { className: "a-right" }, ctl));
     let caja = (titulo, ...hijos) => h("div", { style: { border: "1px solid #e2d6c2", borderRadius: 8, padding: "10px 14px", margin: "10px 0", background: "#fff" } }, h("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 4 } }, titulo), ...hijos);
     let mes0 = R.A[0].mes.toLowerCase(), mesN = R.A[R.nA - 1].mes.toLowerCase();
     vPol = h("section", { className: "panel" },
-      h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("h2", { style: { flex: 1, margin: 0 } }, "Asamblea extraordinaria: póliza de bienes comunes 2027"), h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: bajarPol }, "PDF para la Asamblea extraordinaria")),
+      h("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } }, h("h2", { style: { flex: 1, margin: 0 } }, "Asamblea extraordinaria: póliza de bienes comunes 2027"), h("button", { type: "button", className: "btn btn-sm", onClick: presPol, title: "Proyectar a pantalla completa el mismo contenido del PDF. ← → o clic para avanzar; Esc sale." }, "▶ Presentar"), h("button", { type: "button", className: "btn btn-primario btn-sm", onClick: bajarPol }, "PDF para la Asamblea extraordinaria")),
       h("p", { className: "tenue" }, `Primera convocatoria: ${R.P.asamblea}. Segunda convocatoria: ${R.P.asamblea2.replace(/\.$/, "")}. Puntos 5 a 9 del orden del día.`),
       h("h3", null, "Punto 5. Infraseguro de la póliza vigente"),
       h("p", null, X.p5),
@@ -7414,7 +7416,10 @@ var PRES_CSS = `.pres{position:fixed;inset:0;z-index:99999;background:#fff;displ
 .pres-pie button{border:1px solid #d8d2c6;background:#fff;border-radius:6px;padding:5px 12px;font-size:14px;cursor:pointer;color:#3e424f}
 .pres-pie button:disabled{opacity:.35;cursor:default}
 .pres-pie select{max-width:340px;font-size:13px;padding:4px}
-.pres-barra{height:3px;background:#c8904f;transition:width .2s}`;
+.pres-barra{height:3px;background:#c8904f;transition:width .2s}
+.pres-panel{background:#f7f0e4;border:1px solid #e2d6c2;border-radius:10px;padding:18px 24px 8px}
+.pres-panel .p-tabla-wrap{background:#fff;border:1px solid #e2d6c2;border-radius:6px;padding:4px 10px 6px}
+.pres-panel .pres-tit{margin-bottom:12px}`;
 /* reparte cada sección del documento en diapositivas: un título por diapositiva y tablas largas partidas */
 function presDiapos(doc) {
   let D = [{ tipo: "portada" }], MAXF = 20, MAXP = 22;
@@ -7472,10 +7477,10 @@ function PresDoc({ doc, secId, cerrar }) {
   let cuerpo = d.tipo === "portada"
     ? Ve.createElement("div", { className: "pres-port" }, doc.logo && typeof doc.logo === "string" && Ve.createElement("img", { src: doc.logo, alt: "" }),
         Ve.createElement("div", { className: "e" }, doc.entidad), doc.nit && Ve.createElement("div", { className: "n" }, doc.nit),
-        Ve.createElement("div", { className: "t" }, (doc.secciones?.length === 1 ? doc.secciones[0].titulo : "ESTADOS FINANCIEROS") || ""),
-        ...((doc.secciones?.[0]?.subtitulos) || []).map((x, j) => Ve.createElement("div", { key: j, className: "s" }, x)),
+        Ve.createElement("div", { className: "t" }, doc.presTitulo || (doc.secciones?.length === 1 ? doc.secciones[0].titulo : "ESTADOS FINANCIEROS") || ""),
+        ...(doc.presSubs || (doc.secciones?.[0]?.subtitulos) || []).map((x, j) => Ve.createElement("div", { key: j, className: "s" }, x)),
         Ve.createElement("div", { className: "l" }, (doc.leyendas || []).join(" · ")))
-    : Ve.createElement(Ve.Fragment, null, Ve.createElement("div", { className: "pres-kicker" }, d.kicker),
+    : Ve.createElement(d.sec?.panel ? "div" : Ve.Fragment, d.sec?.panel ? { className: "pres-panel" } : null, Ve.createElement("div", { className: "pres-kicker" }, d.kicker),
         d.titulo && Ve.createElement("h2", { className: "pres-tit" }, d.titulo.replace(/^\d+(\.\d+)*\.?\s*/, "")),
         d.bloques.map((b, j) => b.tipo === "tabla" ? Ve.createElement(vI, { key: j, t: b, onDrill: () => 0 }) : Ve.createElement(bI, { key: j, p: b, sec: d.sec })));
   let indice = D.map((x, j) => [j, x.tipo === "portada" ? "Portada" : (x.titulo || x.kicker || "").replace(/^\d+(\.\d+)*\.?\s*/, "")]).filter(([j, t], n, A) => !n || t !== A[n - 1][1]);
