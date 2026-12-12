@@ -7419,85 +7419,109 @@ var PRES_CSS = `.pres{position:fixed;inset:0;z-index:99999;background:#fff;displ
 .pres-barra{height:3px;background:#c8904f;transition:width .2s}
 .pres-panel{background:#f7f0e4;border:1px solid #e2d6c2;border-radius:10px;padding:18px 24px 8px}
 .pres-panel .p-tabla-wrap{background:#fff;border:1px solid #e2d6c2;border-radius:6px;padding:4px 10px 6px}
-.pres-panel .pres-tit{margin-bottom:12px}`;
-/* reparte cada sección del documento en diapositivas: un título por diapositiva y tablas largas partidas */
-function presDiapos(doc) {
-  let D = [{ tipo: "portada" }], MAXF = 20, MAXP = 22;
-  for (const sec of doc.secciones || []) {
-    let base = sec.titulo || sec.nombre || "", tit = base, cur = null, peso = 0;
-    let nueva = (t, cont) => { if (cur && cur.bloques.length) D.push(cur); cur = { tipo: "contenido", sec, kicker: sec.nombre || sec.titulo, titulo: t + (cont ? " (continuación)" : ""), bloques: [] }; peso = 0; };
-    nueva(tit);
-    for (const b of sec.bloques || []) {
-      if (b.tipo === "parrafo" && /^h[123]$/.test(b.estilo)) { let t = String(b.texto || "").trim(); tit = t; nueva(t); continue; }
-      if (b.tipo === "tabla") {
-        let F = b.filas || [];
-        if (F.length > MAXF) {
-          if (cur.bloques.length) nueva(tit, !0);
-          /* corta en un renglón en blanco o en el título de un grupo (ACTIVO, PASIVO…) para no partir un grupo por la mitad */
-          let corte = r => r && (r.estilo === "blank" || r.estilo === "grupo" || r.estilo === "seccion" || (r.celdas || []).slice(1).every(c => !c.t));
-          let partes = [], ini = 0;
-          for (let j = 1; j <= F.length; j++) { let n = j - ini; if (j === F.length || (n >= MAXF * .55 && corte(F[j])) || n >= MAXF + 6) { partes.push(F.slice(ini, j)); ini = j; } }
-          partes = partes.map(p => { let a = 0, z = p.length; while (a < z && p[a].estilo === "blank") a++; while (z > a && p[z - 1].estilo === "blank") z--; return p.slice(a, z); }).filter(p => p.length);
-          partes.forEach((p, k) => { if (k) nueva(tit, !0); cur.bloques.push({ ...b, etiqueta: k && b.etiqueta ? b.etiqueta + " (cont.)" : b.etiqueta, filas: p }); peso = MAXP; });
-          continue;
-        }
-        let w = 2 + F.length;
-        if (peso + w > MAXP && cur.bloques.length) nueva(tit, !0);
-        cur.bloques.push(b); peso += w; continue;
-      }
-      if (b.tipo === "parrafo") {
-        let w = Math.ceil(String(b.texto || "").length / 120) + .6;
-        if (peso + w > MAXP && cur.bloques.length) nueva(tit, !0);
-        cur.bloques.push(b); peso += w;
-      }
-    }
-    nueva("");
-  }
-  return D.filter(d => d.tipo === "portada" || d.bloques.length);
+.pres-panel .pres-tit{margin-bottom:10px;font-size:20px}
+.pres-panel+.pres-panel{margin-top:14px}
+.pres-hoja{font-size:14px}
+.pres-hoja .p-tabla{font-size:13.5px}
+.pres-hoja .p-tabla td{font-size:inherit!important;font-family:inherit!important}
+.pres-hoja .p-tabla th{font-size:11px}
+.pres-hoja .p-tabla .gris{font-size:.9em}
+@media (max-width:640px){.pres-pie{gap:6px;padding:6px 8px}.pres-pie b{display:none}.pres-pie select{max-width:130px}.pres-pie button{padding:5px 9px}.pres-panel{padding:12px 14px 4px}}`;
+/* presentación en flujo continuo: el contenido corre seguido, como en el PDF, y solo pasa a la siguiente lámina
+   cuando ya no cabe en la pantalla (no parte un renglón de tabla; repite el encabezado de la tabla al continuar) */
+function presPartes(doc) {
+  return (doc.secciones || []).map(sec => ({ sec, kicker: sec.nombre || sec.titulo || "", titulo: String(sec.titulo || "").replace(/^\d+(\.\d+)*\.?\s*/, ""), bloques: (sec.bloques || []).filter(b => b.tipo === "tabla" || b.tipo === "parrafo") }));
 }
-function PresDoc({ doc, secId, cerrar }) {
-  let D = Ve.useMemo(() => presDiapos(doc), [doc]);
-  let [i, setI] = Ve.useState(() => { let k = secId ? D.findIndex(d => d.sec?.id === secId) : -1; return k > 0 ? k : 0; });
-  let vp = Ve.useRef(null), hoja = Ve.useRef(null), [k, setK] = Ve.useState(1), [tam, setTam] = Ve.useState(0);
+function presPaginar(med, Hcap) {
+  let base = med.getBoundingClientRect().top, y = el => { let r = el.getBoundingClientRect(); return [r.top - base, r.bottom - base]; };
+  let U = [], headH = {}, tabH = {}, padB = {};
+  med.querySelectorAll(":scope > .pres-panel").forEach((pn, si) => {
+    let [pt, pb] = y(pn), [, tb] = y(pn.querySelector(".pres-tit")), su = [{ s: si, k: "h", top: pt, bot: tb }];
+    headH[si] = tb - pt;
+    pn.querySelectorAll(":scope > [data-b]").forEach(bw => {
+      let bi = +bw.dataset.b, rows = bw.querySelectorAll("tbody > tr"), [bt, bb] = y(bw);
+      if (!rows.length) { su.push({ s: si, b: bi, k: "b", top: bt, bot: bb }); return; }
+      tabH[si + "_" + bi] = y(rows[0])[0] - bt;
+      rows.forEach((tr, r) => { let [rt, rb] = y(tr); su.push({ s: si, b: bi, k: "r", r, top: r ? rt : bt, bot: r === rows.length - 1 ? bb : rb }); });
+    });
+    let ult = su[su.length - 1]; padB[si] = Math.max(0, pb - ult.bot); ult.bot = pb;
+    U.push(...su);
+  });
+  let pages = [], i = 0;
+  while (i < U.length) {
+    let u0 = U[i], extra = u0.k === "h" ? 0 : headH[u0.s] + (u0.k === "r" && u0.r > 0 ? tabH[u0.s + "_" + u0.b] || 0 : 0), y0 = u0.top, j = i;
+    while (j + 1 < U.length) {
+      let n = U[j + 1], finSec = j + 2 >= U.length || U[j + 2].s !== n.s;
+      if (n.bot - y0 + extra + (finSec ? 0 : padB[n.s]) > Hcap) break;
+      j++;
+    }
+    if (j > i && U[j].k === "h") j--;
+    /* no deja solo el último renglón de una tabla (el total) en la lámina siguiente */
+    let sig = U[j + 1], tras = U[j + 2];
+    if (sig && sig.k === "r" && U[j].k === "r" && U[j].s === sig.s && U[j].b === sig.b && U[j].r > 0 && j - 1 > i && !(tras && tras.k === "r" && tras.s === sig.s && tras.b === sig.b)) j--;
+    pages.push([i, j]); i = j + 1;
+  }
+  return { U, pages };
+}
+function PresDoc({ doc, cerrar }) {
+  let h = Ve.createElement, P = Ve.useMemo(() => presPartes(doc), [doc]);
+  let vp = Ve.useRef(null), hoja = Ve.useRef(null), med = Ve.useRef(null);
+  let [i, setI] = Ve.useState(0), [k, setK] = Ve.useState(1), [tam, setTam] = Ve.useState(0), [dim, setDim] = Ve.useState(null), [lay, setLay] = Ve.useState(null);
+  let D = Ve.useMemo(() => [{ tipo: "portada" }, ...(lay ? lay.pages.map(pg => ({ tipo: "contenido", pg })) : [])], [lay]);
   let ir = n => setI(x => Math.max(0, Math.min(D.length - 1, typeof n === "function" ? n(x) : n)));
   Ve.useEffect(() => {
     let tecla = e => { if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); ir(x => x + 1); } else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); ir(x => x - 1); } else if (e.key === "Home") ir(0); else if (e.key === "End") ir(D.length - 1); else if (e.key === "Escape" && !document.fullscreenElement) cerrar(); };
-    let rs = () => setTam(x => x + 1), fs = () => { rs(); };
-    window.addEventListener("keydown", tecla); window.addEventListener("resize", rs); document.addEventListener("fullscreenchange", fs);
-    return () => { window.removeEventListener("keydown", tecla); window.removeEventListener("resize", rs); document.removeEventListener("fullscreenchange", fs); };
+    let rs = () => setTam(x => x + 1);
+    window.addEventListener("keydown", tecla); window.addEventListener("resize", rs); document.addEventListener("fullscreenchange", rs);
+    return () => { window.removeEventListener("keydown", tecla); window.removeEventListener("resize", rs); document.removeEventListener("fullscreenchange", rs); };
   }, [D]);
-  /* ajusta la escala para que la diapositiva llene la pantalla sin cortarse */
+  /* tamaño de la hoja según la pantalla: en proyector la letra crece; en un celular la hoja se angosta para que la letra se lea */
   Ve.useLayoutEffect(() => {
-    let v = vp.current, h = hoja.current; if (!v || !h) return;
-    let W = v.clientWidth - 80, H = v.clientHeight - 36, nh = h.scrollHeight || 1;
-    let s = Math.max(.35, Math.min(W / 980, H / nh, 1.9)); setK(s);
-    h.style.left = Math.max(40, (v.clientWidth - 980 * s) / 2) + "px"; h.style.top = (D[i]?.tipo === "portada" ? Math.max(28, (v.clientHeight - nh * s) / 2) : 28) + "px";
-  }, [i, tam, D]);
-  let d = D[i] || D[0];
+    let v = vp.current; if (!v) return;
+    let cw = v.clientWidth, ch = v.clientHeight, ang = cw < 640, px = ang ? 10 : 40, py = ang ? 10 : 22;
+    let Wv = cw - 2 * px, Hv = ch - py - 8, s = Math.max(.85, Math.min(1.7, Wv / 980));
+    setDim(o => { let n = { W0: Math.round(Wv / s), s, Wv, Hv, px, py, Hcap: Math.floor(Hv / s) }; return o && o.W0 === n.W0 && o.Hcap === n.Hcap && o.Wv === n.Wv ? o : n; });
+  }, [tam]);
+  /* mide todo el contenido seguido y lo reparte en láminas por la altura disponible */
+  Ve.useLayoutEffect(() => { if (dim && med.current) setLay(presPaginar(med.current, dim.Hcap)); }, [dim, P]);
+  let n = Math.min(i, D.length - 1), d = D[n];
+  /* ajuste final: si una lámina quedó más alta o más ancha de lo calculado, se reduce un poco para que no se corte */
+  Ve.useLayoutEffect(() => {
+    let v = vp.current, el = hoja.current; if (!v || !el || !dim) return;
+    let nh = el.scrollHeight || 1, nw = Math.max(dim.W0, el.scrollWidth), s = Math.max(.3, Math.min(dim.s, dim.Hv / nh, dim.Wv / nw)); setK(s);
+    el.style.left = Math.max(dim.px, (v.clientWidth - dim.W0 * s) / 2) + "px";
+    el.style.top = (d.tipo === "portada" ? Math.max(dim.py, (v.clientHeight - nh * s) / 2) : dim.py) + "px";
+  }, [n, dim, lay]);
+  let panel = (p, key, cont, hijos) => h("div", { key, className: "pres-panel" }, h("div", { className: "pres-kicker" }, p.kicker), h("h2", { className: "pres-tit" }, p.titulo + (cont ? " (continuación)" : "")), hijos);
+  let bloque = (p, b, j, filas, cont) => h("div", { key: j, "data-b": j }, b.tipo === "tabla" ? h(vI, { t: filas ? { ...b, etiqueta: cont ? "" : b.etiqueta, filas } : b, onDrill: () => 0 }) : h(bI, { p: b, sec: p.sec }));
+  let lamina = ([a, z]) => {
+    let G = [];
+    for (let x = a; x <= z; x++) { let u = lay.U[x], g = G[G.length - 1]; if (!g || g.s !== u.s) G.push(g = { s: u.s, cont: u.k !== "h", B: [] }); if (u.k === "h") continue; let bb = g.B[g.B.length - 1]; if (!bb || bb.b !== u.b) g.B.push(bb = { b: u.b, r0: u.r, r1: u.r }); else bb.r1 = u.r; }
+    return G.map((g, gi) => { let p = P[g.s]; return panel(p, gi, g.cont, g.B.map((bb, j) => { let b = p.bloques[bb.b]; if (b.tipo !== "tabla" || bb.r0 == null) return bloque(p, b, j); let F = b.filas.slice(bb.r0, bb.r1 + 1), cont = bb.r0 > 0; if (cont) while (F.length > 1 && F[0].estilo === "blank") F = F.slice(1); return bloque(p, b, j, F, cont); })); });
+  };
   let cuerpo = d.tipo === "portada"
-    ? Ve.createElement("div", { className: "pres-port" }, doc.logo && typeof doc.logo === "string" && Ve.createElement("img", { src: doc.logo, alt: "" }),
-        Ve.createElement("div", { className: "e" }, doc.entidad), doc.nit && Ve.createElement("div", { className: "n" }, doc.nit),
-        Ve.createElement("div", { className: "t" }, doc.presTitulo || (doc.secciones?.length === 1 ? doc.secciones[0].titulo : "ESTADOS FINANCIEROS") || ""),
-        ...(doc.presSubs || (doc.secciones?.[0]?.subtitulos) || []).map((x, j) => Ve.createElement("div", { key: j, className: "s" }, x)),
-        Ve.createElement("div", { className: "l" }, (doc.leyendas || []).join(" · ")))
-    : Ve.createElement(d.sec?.panel ? "div" : Ve.Fragment, d.sec?.panel ? { className: "pres-panel" } : null, Ve.createElement("div", { className: "pres-kicker" }, d.kicker),
-        d.titulo && Ve.createElement("h2", { className: "pres-tit" }, d.titulo.replace(/^\d+(\.\d+)*\.?\s*/, "")),
-        d.bloques.map((b, j) => b.tipo === "tabla" ? Ve.createElement(vI, { key: j, t: b, onDrill: () => 0 }) : Ve.createElement(bI, { key: j, p: b, sec: d.sec })));
-  let indice = D.map((x, j) => [j, x.tipo === "portada" ? "Portada" : (x.titulo || x.kicker || "").replace(/^\d+(\.\d+)*\.?\s*/, "")]).filter(([j, t], n, A) => !n || t !== A[n - 1][1]);
-  return Ve.createElement("div", { className: "pres", role: "dialog", "aria-label": "Presentación" },
-    Ve.createElement("style", null, PRES_CSS),
-    Ve.createElement("div", { className: "pres-barra", style: { width: ((i + 1) / D.length * 100) + "%" } }),
-    Ve.createElement("div", { className: "pres-vp", ref: vp, onClick: e => { if (e.target.closest("button,a,select")) return; let r = vp.current.getBoundingClientRect(); ir(x => x + (e.clientX < r.left + r.width / 3 ? -1 : 1)); } },
-      Ve.createElement("div", { className: "pres-hoja", ref: hoja, style: { transform: `scale(${k})` } }, cuerpo)),
-    Ve.createElement("div", { className: "pres-pie" },
-      Ve.createElement("b", null, doc.entidad),
-      Ve.createElement("select", { value: indice.slice().reverse().find(([j]) => j <= i)?.[0] ?? 0, onChange: e => ir(+e.target.value) }, indice.map(([j, t]) => Ve.createElement("option", { key: j, value: j }, t))),
-      Ve.createElement("span", { className: "esp" }),
-      Ve.createElement("span", null, `${i + 1} / ${D.length}`),
-      Ve.createElement("button", { type: "button", onClick: () => ir(x => x - 1), disabled: i === 0, title: "Anterior (←)" }, "◀"),
-      Ve.createElement("button", { type: "button", onClick: () => ir(x => x + 1), disabled: i === D.length - 1, title: "Siguiente (→)" }, "▶"),
-      Ve.createElement("button", { type: "button", title: "Pantalla completa", onClick: () => { let el = document.querySelector(".pres"); document.fullscreenElement ? document.exitFullscreen?.() : el?.requestFullscreen?.().catch(() => 0); } }, "⛶"),
-      Ve.createElement("button", { type: "button", onClick: cerrar, title: "Salir (Esc)" }, "Salir ✕")));
+    ? h("div", { className: "pres-port" }, doc.logo && typeof doc.logo === "string" && h("img", { src: doc.logo, alt: "" }),
+        h("div", { className: "e" }, doc.entidad), doc.nit && h("div", { className: "n" }, doc.nit),
+        h("div", { className: "t" }, doc.presTitulo || (doc.secciones?.length === 1 ? doc.secciones[0].titulo : "ESTADOS FINANCIEROS") || ""),
+        ...(doc.presSubs || (doc.secciones?.[0]?.subtitulos) || []).map((x, j) => h("div", { key: j, className: "s" }, x)),
+        h("div", { className: "l" }, (doc.leyendas || []).join(" · ")))
+    : lamina(d.pg);
+  let indice = D.map((x, j) => { if (x.tipo === "portada") return [j, "Portada"]; let u = lay.U[x.pg[0]]; return [j, P[u.s].kicker + (u.k === "h" ? "" : " (cont.)")]; });
+  return h("div", { className: "pres", role: "dialog", "aria-label": "Presentación" },
+    h("style", null, PRES_CSS),
+    h("div", { className: "pres-barra", style: { width: ((n + 1) / D.length * 100) + "%" } }),
+    h("div", { className: "pres-vp", ref: vp, onClick: e => { if (e.target.closest("button,a,select")) return; let r = vp.current.getBoundingClientRect(); ir(x => x + (e.clientX < r.left + r.width / 3 ? -1 : 1)); } },
+      dim && h("div", { ref: med, className: "pres-hoja", "aria-hidden": "true", style: { width: dim.W0, visibility: "hidden", left: -100000, top: 0, transform: "none", pointerEvents: "none" } }, P.map((p, si) => panel(p, si, !1, p.bloques.map((b, j) => bloque(p, b, j))))),
+      h("div", { className: "pres-hoja", ref: hoja, style: { width: dim ? dim.W0 : 980, transform: `scale(${k})` } }, cuerpo)),
+    h("div", { className: "pres-pie" },
+      h("b", null, doc.entidad),
+      h("select", { value: n, onChange: e => ir(+e.target.value) }, indice.map(([j, t]) => h("option", { key: j, value: j }, `${j + 1}. ${t}`))),
+      h("span", { className: "esp" }),
+      h("span", null, `${n + 1} / ${D.length}`),
+      h("button", { type: "button", onClick: () => ir(x => x - 1), disabled: n === 0, title: "Anterior (←)" }, "◀"),
+      h("button", { type: "button", onClick: () => ir(x => x + 1), disabled: n === D.length - 1, title: "Siguiente (→)" }, "▶"),
+      h("button", { type: "button", title: "Pantalla completa", onClick: () => { let el = document.querySelector(".pres"); document.fullscreenElement ? document.exitFullscreen?.() : el?.requestFullscreen?.().catch(() => 0); } }, "⛶"),
+      h("button", { type: "button", onClick: cerrar, title: "Salir (Esc)" }, "Salir ✕")));
 }
 function presentarDoc(doc, secId) {
   if (!doc?.secciones?.length) return;
