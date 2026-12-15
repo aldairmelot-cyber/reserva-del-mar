@@ -2516,9 +2516,16 @@ function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener
 
   /* ajustes para cerrar el año sin diferencias: acumulado declarado vs lo que debió declararse, y cuánto llevar al próximo periodo */
   let DCM_AJ = { ica: { k: [8, 11, 14, 16, 18, 22], imp: [18, 22] }, reteica: { k: [23, 24, 25, 27], imp: [27] }, iva: { k: [28, 39, 40, 41, 43, 67, 81, 86], imp: [67, 81, 86] }, ret: { k: [130, 134, 135, 136], imp: [130, 134, 135, 136] } };
+  /* retención: un periodo sin declaración cargada cuyo plazo ya pasó no sirve para cruzar (ya se presentó o ya venció): se usa el siguiente */
+  let retPasado = (t, P) => t === "ret" && filasTipo(t).some(f => f.P.per === P.per && !f.D && f.vence && f.vence < hoy);
+  /* retenciones del año anterior que quedaron en el saldo inicial y no se cancelaron con el pago de enero (el de diciembre) */
+  let retAnt = (() => {
+    let rp = (retPeriodos ?? []).find(r => r.anio === anio && r.mes === 1); if (!decl[dcmId("ret", anio, 1)]) return [];
+    return (rp?.aux ?? []).filter(c => /^236[57]/.test(String(c.codigo))).map(c => ({ c: c.codigo, n: c.nombre, v: Math.round((c.saldoInicial || 0) - c.movs.filter(S1).reduce((a, m) => a + m.debito, 0)) })).filter(x => x.v > DCM_TOL);
+  })();
   let ajTipo = t => {
     let F = filasTipo(t), dec = F.filter(f => f.D && f.S && !f.S.faltan && !f.S.error); if (!dec.length || !DCM_AJ[t]) return null;
-    let ul = dec[dec.length - 1], prox = F.find(f => !f.D && f.P.per > ul.P.per && f.S && !f.S.faltan && !f.S.error) ?? null;
+    let ul = dec[dec.length - 1], prox = F.find(f => !f.D && f.P.per > ul.P.per && !retPasado(t, f.P) && f.S && !f.S.faltan && !f.S.error) ?? null;
     let filas = DCM_AJ[t].k.map(k => { let d = dec.reduce((a, f) => a + (f.D.renglones[k] || 0) - (DCM_T[t].ajSanc?.[k] ?? []).reduce((x, j) => x + (f.D.renglones[j] || 0), 0), 0), sv = dec.reduce((a, f) => a + (f.S.renglones[k] || 0), 0), dif = sv - d, p = prox ? prox.S.renglones[k] || 0 : null;
       return { k, t: DCM_T[t].R[k] ?? `Renglón ${k}`, d, s: sv, dif, p, a: p == null ? null : p + dif, imp: DCM_AJ[t].imp.includes(k), ok: Math.abs(dif) <= DCM_TOL * 2 * dec.length }; });
     return { t, desde: dec[0].P.txt, hasta: ul.P.txt, n: dec.length, prox, filas, hay: filas.some(f => !f.ok) };
@@ -2534,9 +2541,9 @@ function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener
     let F = filasTipo(t), dec = F.filter(f => f.D && f.S && !f.S.faltan && !f.S.error); if (!dec.length) return null;
     let RD = f => dcmCorrige(t, f) ? f.S.renglones : f.D.renglones;
     let difs = {}; for (const k of DCM_COMP[t]) { let d = dec.reduce((a, f) => a + (RD(f)[k] || 0) - (dcmCorrige(t, f) ? 0 : 1) * (DCM_T[t].ajSanc?.[k] ?? []).reduce((x, j) => x + (f.D.renglones[j] || 0), 0), 0), sv = dec.reduce((a, f) => a + (f.S.renglones[k] || 0), 0), x = Yl(sv - d); if (x) difs[k] = x; }
-    let r = dcmSugerencia(t, difs), ul = dec[dec.length - 1], ps = dcmPeriodos(t, config), nx = ps.find(P => P.per > ul.P.per), sig = nx ? { anio, P: nx } : { anio: anio + 1, P: ps[0] };
+    let r = dcmSugerencia(t, difs), ul = dec[dec.length - 1], ps = dcmPeriodos(t, config), nx = ps.find(P => P.per > ul.P.per && !retPasado(t, P)), salt = ps.filter(P => P.per > ul.P.per && retPasado(t, P)).map(P => P.txt), sig = nx ? { anio, P: nx } : { anio: anio + 1, P: ps[0] };
     let doc = docSig(t, sig.anio, sig.P.per), a = AJ.find(x => x.t === t), fi = a?.filas.find(f => f.k === IMP[t]) ?? null;
-    return { t, r, n: Object.keys(r).length, desde: `${dec[0].P.txt} a ${ul.P.txt} de ${anio}`, sig, doc, cargado: !!doc?.cruce?.renglones, fi };
+    return { t, r, n: Object.keys(r).length, desde: `${dec[0].P.txt} a ${ul.P.txt} de ${anio}`, sig, salt, doc, cargado: !!doc?.cruce?.renglones, fi };
   };
   let IMP = { ica: 22, reteica: 27, iva: 86, ret: 136 };
   let SUG = Object.fromEntries(tipos.map(t => [t, sugTipo(t)]).filter(x => x[1]));
@@ -2591,6 +2598,9 @@ function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener
       acciones.push({ nivel: g.cargado ? "ok" : "aviso", txt: `${n}: ${[imp, ing].filter(Boolean).join(" y ") || "hay diferencias con la contabilidad"} (${g.desde}). Se cruza en la declaración de ${g.sig.P.txt}${otroAnio}:`,
         extra: h("div", { style: { marginTop: 4 } },
           h("ul", { style: { margin: "2px 0 6px", paddingLeft: 18, fontSize: 14 } }, Object.entries(g.r).map(([k, x]) => h("li", { key: k }, `Renglón ${k} · ${DCM_T[r.t].R[k] ?? ""}: `, h("b", { className: "num" }, `${x > 0 ? "sumar" : "restar"} ${Jr(Math.abs(x))}`)))),
+          r.t === "ret" && h("p", { className: "tenue", style: { margin: "2px 0 6px" } }, "Lo declarado de más se resta en el mismo concepto (base y retención), no en el renglón 129."),
+          r.t === "ret" && g.salt.length > 0 && h("p", { style: { margin: "2px 0 6px" } }, h("b", null, `Falta cargar la declaración de ${lista(g.salt)}. `), "Su plazo ya pasó, por eso el cruce va en la siguiente. Cargue el PDF: si ahí ya se descontó esta diferencia, no se debe restar otra vez."),
+          r.t === "ret" && r.fi?.dif < 0 && retAnt.length > 0 && h("div", { className: "aviso aviso-adv", role: "note", style: { margin: "2px 0 8px" } }, h("p", null, h("b", null, "Revise antes de restar. "), `En la contabilidad quedaron retenciones de ${anio - 1} que no se cancelaron con el pago de diciembre: ${retAnt.map(x => `${x.c} ${x.n}: ${Jr(x.v)}`).join("; ")}. Si se declararon en enero de ${anio}, no son un pago de más y no se deben descontar.`)),
           g.cargado ? h("span", null, dcmChip("est-ok", `Ajuste cargado en ${g.sig.P.txt}${otroAnio}`), !soloLectura && h("button", { type: "button", className: "btn btn-sm", style: { marginLeft: 8 }, onClick: () => cargarCruce(g, !0) }, "Quitar ajuste"))
             : soloLectura ? null : sinRet ? h("span", { className: "tenue" }, `Para cargarlo, primero cargue el auxiliar de retenciones de ${g.sig.P.txt}${otroAnio}.`)
             : h("button", { type: "button", className: "btn btn-sm btn-primario", onClick: () => cargarCruce(g) }, `Cargar ajuste en la declaración de ${g.sig.P.txt}${otroAnio}`)) });
@@ -2650,10 +2660,13 @@ function dcmSugerencia(t, difs) {
     add(79, d(79)); add(80, d(80));
   }
   if (t === "ret") {
-    let rr = new Set(dcmRetFilas());
-    for (const k of DCM_COMP.ret) { if ([129, 131, 132, 133].includes(k)) continue; rr.has(k) && d(k) < 0 ? add(129, -d(k)) : add(k, d(k)); }
-    for (const k of [131, 132]) d(k) > 0 ? add(k, d(k)) : add(133, -d(k));
-    add(129, d(129)); add(133, d(133));
+    /* lo declarado de más se resta en el mismo concepto (base y retención) donde se declaró, no en los renglones 129 y 133.
+       Si en una declaración ya se descontó por el 129 o el 133, esa parte no se vuelve a restar. */
+    let ret = dcmRetFilas(), ya = { 129: Math.max(0, -d(129)), 133: Math.max(0, -d(133)) };
+    let neto = (k, m) => { let x = d(k); if (x < 0) { let u = Math.min(ya[m], -x); ya[m] -= u; x += u; } add(k, x); };
+    for (const k of DCM_COMP.ret) { if ([129, 131, 132, 133].includes(k)) continue; ret.includes(k) ? neto(k, 129) : add(k, d(k)); }
+    for (const k of [131, 132]) neto(k, 133);
+    for (const m of [129, 133]) add(m, d(m) > 0 ? d(m) : -ya[m]);
   }
   for (const k of Object.keys(r)) if (!r[k]) delete r[k];
   return r;
@@ -2663,7 +2676,7 @@ function dcmAplicar(t, T, cruce, cfg) {
   if (!T || !T.renglones || !cruce?.renglones || !Object.keys(cruce.renglones).length) return T;
   let c = { ...T.renglones }, v = k => c[k] || 0, sum = (a, b) => { let s = 0; for (let k = a; k <= b; k++) s += v(k); return s; }, avisos = [];
   for (const [k, x] of Object.entries(cruce.renglones)) c[k] = v(+k) + x;
-  for (const k of Object.keys(c)) if (c[k] < 0) { avisos.push(`el renglón ${k} quedaría negativo (${Jr(c[k])}); se deja en cero porque el formulario no admite valores negativos`); c[k] = 0; }
+  for (const k of Object.keys(c)) if (c[k] < 0) { avisos.push(t === "ret" ? `en el renglón ${k} se declaró de más un valor mayor que el de este periodo; queda en cero y faltan ${Jr(-c[k])} por restar en el mismo renglón de la siguiente declaración` : `el renglón ${k} quedaría negativo (${Jr(c[k])}); se deja en cero porque el formulario no admite valores negativos`); c[k] = 0; }
   if (t === "ica") {
     cfg = cfg ?? {}; let tar = T.actividad?.tarifa ?? (cfg.icaActividad ?? Wp).tarifa;
     c[10] = v(8) - v(9); c[16] = c[10] - v(11) - v(12) - v(13) - v(14) - v(15);
