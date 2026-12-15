@@ -14117,7 +14117,18 @@ function turCruceTodo(S) {
   }
   for (const d of dias) for (const [k, c] of Object.entries(S.dia?.[d]?.cruces ?? {})) {
     let j = buscar(k, d), L = c.facs.map(x => porFac.get(x)).filter(f => f && !f.pagos.length);
-    if (j != null && L.length === c.facs.length && igual(L.reduce((x, f) => x + f.v, 0), P[j].v)) repartir([j], L, { mano: !0 });
+    if (j == null || L.length !== c.facs.length) continue;
+    let tot = L.reduce((x, f) => x + f.v, 0);
+    if (igual(tot, P[j].v)) repartir([j], L, { mano: !0 });
+    else if (tot < P[j].v) { let v = P[j].v; L.forEach(f => dar(f, j, f.v, { de: v, con: L.filter(y => y !== f).map(y => y.fac), mano: !0 })); P[j].v0 ??= v; P[j].v = cmR(v - tot); }
+  }
+  /* pagos (o lo que sobra de un pago) que se van a facturar otro día: tur_dia/<día del pago>.porFact[clave] = { v, fecha, nota, por, creado }.
+     Quedan reservados para esa factura: no se usan en ninguna otra. Cuando se les pone el número, esa factura los toma por pagosDe. */
+  let porFact = [], espera = {};
+  for (const d of dias) for (const [fac, c] of Object.entries(S.dia?.[d]?.pagosDe ?? {})) if (!porFac.has(fac)) for (const x of c.pagos) espera[x.d + "@" + base(x.k)] = { fac, dia: d };
+  for (const d of dias) for (const [k, c] of Object.entries(S.dia?.[d]?.porFact ?? {})) {
+    let j = buscar(k, d); if (j == null || !igual(P[j].v, c.v)) continue;
+    libre[j] = !1; P[j].pf = c; porFact.push({ p: P[j], k, d, c, espera: espera[d + "@" + base(k)] ?? null });
   }
   /* 1) un solo pago para varias facturas: mismo soporte de transferencia (o misma tarjeta y voucher), que suman exactamente un pago.
      Si hay varios pagos de ese valor, se deja para el final el que trae el nombre de un cliente con una sola factura por ese valor. */
@@ -14188,15 +14199,16 @@ function turCruceTodo(S) {
     let del = deDia(f.f, p => igual(p.v, f.v)), J = del.length ? del : [...lado(f), ...(f.dat ? [] : finde(f))].filter(d => S.aud?.[d]).flatMap(d => deDia(d, p => igual(p.v, f.v) && p.dat === f.dat));
     f.sug = J.map(i => P[i]).sort((a, b) => (turCerca(a, f) ?? 1e4) - (turCerca(b, f) ?? 1e4) || (b.dat === f.dat) - (a.dat === f.dat)).slice(0, 3);
   }
-  let R = { F, P, libre }; turCruceCache.set(S, R); return R;
+  let R = { F, P, libre, porFact }; turCruceCache.set(S, R); return R;
 }
 function turCruceAud(D, S) {
-  let { F, P, libre } = turCruceTodo(S), ini = turSum(D, -1), fin = turHasta(D);
+  let { F, P, libre, porFact } = turCruceTodo(S), ini = turSum(D, -1), fin = turHasta(D);
   let FD = F.filter(f => f.f === D), PD = P.filter((p, i) => p.d === D && libre[i]);
   /* facturas de este día pagadas otro día, y pagos de este día que cubren facturas de otro día */
   let antes = FD.flatMap(f => f.pagos.filter(p => p.d !== D).map(p => ({ ...p, fac: f.fac, apto: f.apto, tv: f.tv })));
   let despues = F.filter(f => f.f !== D).flatMap(f => f.pagos.filter(p => p.d === D).map(p => ({ ...p, fac: f.fac, apto: f.apto, ff: f.f, tv: f.tv })));
-  return { F: FD, V: F.filter(f => f.f >= ini && f.f <= fin), P: P.filter(p => p.d >= ini && p.d <= fin), sinPago: FD.filter(f => !f.pagos.length), sinFact: PD, antes, despues, cruce: cmR(antes.reduce((x, p) => x + p.v, 0) - despues.reduce((x, p) => x + p.v, 0)) };
+  let pf = porFact.filter(x => x.d === D);
+  return { porFact: pf, F: FD, V: F.filter(f => f.f >= ini && f.f <= fin), P: P.filter(p => p.d >= ini && p.d <= fin), sinPago: FD.filter(f => !f.pagos.length), sinFact: PD, antes, despues, cruce: cmR(antes.reduce((x, p) => x + p.v, 0) - despues.reduce((x, p) => x + p.v, 0) - pf.reduce((x, y) => x + y.p.v, 0)) };
 }
 /* facturas del día: las de las auditorías + las registradas a mano en Ventas diarias (invitados de propietarios, manillas blancas de goma,
    sobrecupos y anuladas, que el software de manillas no muestra). tur_dia/<fecha>.extra = [{ fac, tipo, apto, v, medio, t4, sop, por }] */
@@ -14346,6 +14358,11 @@ function turNovs(R) {
     ];
     N.push({ k: p.k, tipo: "Pago sin factura", que, pasos, v: p.v, pago: p });
   }
+  /* 3b) pagos de otros días que se dijo que se facturaban este día */
+  for (const x of turCruceTodo(R.S).porFact.filter(x => x.c.fecha === D)) N.push({ k: `pf|${x.d}|${x.k}`, tipo: "Por facturar", v: x.p.v, pf: x,
+    que: `Hay que facturar ${turP(x.p.v)} que ya se pagaron el ${turFl(x.d)} (${turDetPago(x.p)}).${x.c.nota ? " " + x.c.nota + "." : ""}` + (x.espera ? ` Ya se anotó la factura ${x.espera.fac}, pero todavía no está en las auditorías ni en «Facturas fuera del software de manillas».` : ""),
+    pasos: x.espera ? [`Suba la auditoría del turno en que se hizo la ${x.espera.fac}, o regístrela en «Facturas fuera del software de manillas» del día en que se facturó.`, "Al aparecer por ese valor, se cruza sola con el pago y esta novedad desaparece."]
+      : ["Haga la factura por ese valor. No la cobre otra vez: el pago ya entró.", "Escriba aquí el número de la factura y pulse «Guardar número».", "Suba la auditoría del turno (o registre la factura abajo si no sale en la auditoría). Al aparecer, se cruza sola con el pago y esta novedad desaparece."] });
   /* 4) abonos del datáfono */
   for (const a of R.abonos.filter(a => Math.abs(a.dif) >= 1 && a.banco > 0 && a.plink > 0))
     N.push({ k: `a|${D}|${a.fr}`, tipo: "Abono del datáfono diferente", que: `Plink dice que este día debían llegar ${turP(a.plink)} de ventas ${a.fr} (${a.n} pagos, ya sin comisión ni retenciones), pero el banco abonó ${turP(a.banco)}.`, pasos: ["Revise en Plink si hay contracargos, anulaciones o retenciones distintas en esos pagos.", "Si no se explica, repórtelo a Credibanco con la fecha del abono y avise a contabilidad."], v: a.dif });
@@ -14366,7 +14383,7 @@ function TurPantalla({ ses, notificar }) {
   let [ex, setEx] = Ve.useState({ fac: "", tipo: TUR_TIPOS_EXTRA[0], apto: "", v: "", medio: "Datafono - Tarjeta Débito", t4: "", sop: "" });
   let [exErr, setExErr] = Ve.useState(null), [exOk, setExOk] = Ve.useState(""), [exEd, setExEd] = Ve.useState(null);
   Ve.useEffect(() => { setExErr(null); setExOk(""); setExEd(null); setEx(x => ({ ...x, fac: "", apto: "", v: "", t4: "", sop: "" })); }, [D]);
-  let [asg, setAsg] = Ve.useState(null);
+  let [asg, setAsg] = Ve.useState(null), [numPf, setNumPf] = Ve.useState({});
   Ve.useEffect(() => { setAsg(null); }, [D]);
   let leer = async () => { let X = await turLeerTodo(ses); setS(X); return X; };
   Ve.useEffect(() => { leer().then(X => { let p = turPend(X); setD(p[0] ?? turSum(turHoy(), -1)); }).catch(e => notificar("error", "No se pudo leer la información: " + (e?.message ?? e))); }, [ses]);
@@ -14407,14 +14424,54 @@ function TurPantalla({ ses, notificar }) {
   let irExtra = c => { setExErr(null); setExOk(""); setExEd(null); setEx({ ...ex, fac: "", apto: "", v: "", t4: "", sop: "", ...c }); document.getElementById("tur-extra")?.scrollIntoView({ behavior: "smooth" }); };
   let guardarCruce = async (k, c) => {
     setOc("cruce");
-    try { let C = { ...(S.dia[D]?.cruces ?? {}) }, q = cxQuien(); c ? C[k] = { ...c, por: q.nombre || q.email, fecha: new Date().toISOString() } : delete C[k]; await guardarDia({ cruces: C }); setAsg(null); notificar("ok", c ? `Pago asignado a ${c.facs.join(", ")}.` : "Se quitó la asignación."); }
+    try { let C = { ...(S.dia[D]?.cruces ?? {}) }, q = cxQuien(); c ? C[k] = { ...c, por: q.nombre || q.email, fecha: new Date().toISOString() } : delete C[k]; let sob = c ? cmR(c.p.v - c.suma) : 0, p0 = c?.p; if (c) { delete C[k].p; delete C[k].suma; } await guardarEn(c && sob >= 1 && asg?.pf?.on ? pfCambios(p0, sob, q, { [D]: { cruces: C } }) : { [D]: { cruces: C } }); setAsg(null); notificar("ok", c ? `Pago asignado a ${c.facs.join(", ")}.` : "Se quitó la asignación."); }
     catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); }
     setOc("");
   };
+  /* guarda en el día que se indique (para cambios que tocan dos días) */
+  let guardarEn = async cambios => {
+    let T = { ...S.dia };
+    for (const [d, extra] of Object.entries(cambios)) { let doc = { ...(T[d] ?? {}), fecha: d, notas: d === D ? notas : T[d]?.notas ?? {}, ...extra }; await ses.store.set("tur_dia/" + d, JSON.parse(JSON.stringify(doc))); T[d] = doc; }
+    setS({ ...S, dia: T });
+  };
+  let pfNuevo = v => ({ on: !0, fecha: hoy, fac: "", nota: v && v % 60400 === 0 ? `Faltó facturar ${v / 60400} ${v === 60400 ? "manilla" : "manillas"}` : "" });
+  /* cambios que dejan por facturar el pago p (o lo que sobra de él) */
+  let pfCambios = (p, v, q, previo) => {
+    let x = asg.pf, fac = x.fac.trim().toUpperCase().replace(/\s+/g, ""), ahora = new Date().toISOString(), por = q.nombre || q.email;
+    if (fac && !turNumFac(fac)) throw new Error("escriba el número de la factura como sale en Siigo (ej.: FARD29663).");
+    if (!x.fecha || x.fecha < p.d) throw new Error("la fecha en que se factura no puede ser anterior al pago.");
+    let C = { ...previo }; (C[p.d] ??= {}).porFact = { ...(S.dia[p.d]?.porFact ?? {}), [p.k]: { v, fecha: x.fecha, nota: x.nota.trim(), por, creado: ahora } };
+    if (fac) (C[x.fecha] ??= {}).pagosDe = { ...(C[x.fecha].pagosDe ?? S.dia[x.fecha]?.pagosDe ?? {}), [fac]: { pagos: [{ k: p.k, d: p.d, v, det: turDetPago(p) }], por, fecha: ahora } };
+    return C;
+  };
+  let correr = async (f, ok) => { setOc("cruce"); try { await f(cxQuien()); setAsg(null); notificar("ok", ok); } catch (e) { notificar("error", "No se guardó: " + (e?.message ?? e)); } setOc(""); };
+  let camposPf = (v, fijo) => h("div", { style: { borderTop: "1px solid var(--linea)", marginTop: 8, paddingTop: 8 } },
+    !fijo && h("label", { style: { display: "flex", gap: 8, alignItems: "center", fontWeight: 600 } }, h("input", { type: "checkbox", checked: !!asg.pf?.on, onChange: e => setAsg({ ...asg, pf: e.target.checked ? pfNuevo(v) : null }) }), `Los ${turP(v)} que sobran se facturan después`),
+    asg.pf?.on && h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 } },
+      h("label", { className: "campo" }, h("span", null, "Día en que se factura"), h("input", { type: "date", value: asg.pf.fecha, onChange: e => setAsg({ ...asg, pf: { ...asg.pf, fecha: e.target.value } }) })),
+      h("label", { className: "campo" }, h("span", null, "Número de la factura (si ya la tiene)"), h("input", { style: { width: 150 }, value: asg.pf.fac, placeholder: "Ej.: FARD29663", onChange: e => setAsg({ ...asg, pf: { ...asg.pf, fac: e.target.value } }) })),
+      h("label", { className: "campo", style: { flex: "1 1 240px" } }, h("span", null, "Por qué quedó por facturar"), h("input", { value: asg.pf.nota, onChange: e => setAsg({ ...asg, pf: { ...asg.pf, nota: e.target.value } }) }))));
+  /* pone el número de la factura a un pago por facturar: se guarda en el día en que se factura */
+  let ponerNumero = (x, txt) => correr(async q => {
+    let fac = String(txt ?? "").trim().toUpperCase().replace(/\s+/g, ""); if (!turNumFac(fac)) throw new Error("escriba el número de la factura como sale en Siigo (ej.: FARD29663).");
+    let f = turCruceTodo(S).F.find(y => y.fac === fac); if (f && Math.abs(f.v - x.p.v) >= 1) throw new Error(`la ${fac} es por ${turP(f.v)} y el pago por facturar es de ${turP(x.p.v)}.`);
+    let dd = f?.f ?? x.c.fecha, C = {};
+    if (x.espera) { let o = { ...(S.dia[x.espera.dia]?.pagosDe ?? {}) }; delete o[x.espera.fac]; C[x.espera.dia] = { pagosDe: o }; }
+    (C[dd] ??= {}).pagosDe = { ...(C[dd].pagosDe ?? S.dia[dd]?.pagosDe ?? {}), [fac]: { pagos: [{ k: x.k, d: x.d, v: x.p.v, det: turDetPago(x.p) }], por: q.nombre || q.email, fecha: new Date().toISOString() } };
+    await guardarEn(C); setNumPf({});
+  }, "Número de factura guardado.");
+  let quitarPf = x => correr(async () => {
+    let o = { ...(S.dia[x.d]?.porFact ?? {}) }; delete o[x.k]; let C = { [x.d]: { porFact: o } };
+    if (x.espera) { let y = { ...(S.dia[x.espera.dia]?.pagosDe ?? {}) }; delete y[x.espera.fac]; (C[x.espera.dia] ??= {}).pagosDe = y; }
+    await guardarEn(C);
+  }, "Ya no está por facturar: vuelve a salir como pago sin factura.");
+  let numeroPf = x => h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "6px 0" } },
+    h("label", { className: "campo" }, h("span", null, "Número de la factura"), h("input", { style: { width: 150 }, value: numPf[x.d + x.k] ?? x.espera?.fac ?? "", placeholder: "Ej.: FARD29663", onChange: e => setNumPf({ ...numPf, [x.d + x.k]: e.target.value }) })),
+    h("button", { type: "button", className: "btn btn-sm btn-primario", disabled: !!oc, onClick: () => ponerNumero(x, numPf[x.d + x.k] ?? x.espera?.fac) }, "Guardar número"));
   /* pagos elegidos a mano para una factura: tur_dia/<día de la factura>.pagosDe[factura] = { pagos: [{ k, d, v, det }], por, fecha } */
   let guardarPagoDe = async (f, L) => {
     setOc("cruce");
-    try { let C = { ...(S.dia[D]?.pagosDe ?? {}) }, q = cxQuien(); L ? C[f] = { pagos: L.map(p => ({ k: p.k, d: p.d, v: p.v0 ?? p.v, det: turDetPago(p) })), por: q.nombre || q.email, fecha: new Date().toISOString() } : delete C[f]; await guardarDia({ pagosDe: C }); setAsg(null); notificar("ok", L ? `Pago asignado a la ${f}.` : "Se quitó la asignación."); }
+    try { let C = { ...(S.dia[D]?.pagosDe ?? {}) }, q = cxQuien(); L ? C[f] = { pagos: L.map(p => ({ k: p.k, d: p.d, v: p.v0 ?? p.v, det: turDetPago(p) })), por: q.nombre || q.email, fecha: new Date().toISOString() } : delete C[f]; let sob = L ? cmR(L.reduce((x, p) => x + p.v, 0) - (R.A?.F.find(x => x.fac === f)?.v ?? 0)) : 0; await guardarEn(L && sob >= 1 && asg?.pf?.on ? pfCambios(L[0], sob, q, { [D]: { pagosDe: C } }) : { [D]: { pagosDe: C } }); setAsg(null); notificar("ok", L ? `Pago asignado a la ${f}.` : "Se quitó la asignación."); }
     catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); }
     setOc("");
   };
@@ -14427,8 +14484,9 @@ function TurPantalla({ ses, notificar }) {
       h("div", { style: { maxHeight: 260, overflowY: "auto" } }, L.map(p => { let id = p.k + "@" + p.d; return h("label", { key: id, style: { display: "flex", gap: 8, padding: "4px 0", alignItems: "baseline" } },
         h("input", { type: "checkbox", checked: asg.pg.includes(id), onChange: e => setAsg({ ...asg, pg: e.target.checked ? [...asg.pg, id] : asg.pg.filter(x => x !== id) }) }),
         h("span", null, h("b", null, turP(p.v)), ` · ${turDetPago(p)}${p.d !== f.f ? " · " + turFl(p.d) : ""}`, h("span", { className: "tenue" }, p.usos.length ? ` · hoy cruzado con ${p.usos.map(x => x.fac).join(", ")}` : " · sin factura"))); })),
-      h("p", { style: { margin: "8px 0", fontWeight: 600, color: bien ? "var(--ok)" : "var(--error)" } }, `Marcados: ${turP(suma)}. ` + (Math.abs(falta) < 1 ? "Suman igual que la factura." : falta > 0 ? `Faltan ${turP(falta)}.` : sel.length === 1 ? `El pago es mayor: quedarán ${turP(-falta)} como pago sin factura.` : `Se pasa por ${turP(-falta)}.`)),
-      h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+      h("p", { style: { margin: "8px 0", fontWeight: 600, color: bien ? "var(--ok)" : "var(--error)" } }, `Marcados: ${turP(suma)}. ` + (Math.abs(falta) < 1 ? "Suman igual que la factura." : falta > 0 ? `Faltan ${turP(falta)}.` : sel.length === 1 ? `El pago es mayor que la factura por ${turP(-falta)}.${asg.pf?.on ? " Quedan por facturar." : " Si no marca que se facturan después, quedan como pago sin factura."}` : `Se pasa por ${turP(-falta)}.`)),
+      bien && falta <= -1 && camposPf(-falta),
+      h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
         h("button", { type: "button", className: "btn btn-primario btn-sm", disabled: !!oc || !bien, onClick: () => guardarPagoDe(f.fac, sel) }, oc === "cruce" ? "Guardando…" : "Guardar pago"),
         h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => setAsg(null) }, "Cancelar")));
   };
@@ -14442,9 +14500,10 @@ function TurPantalla({ ses, notificar }) {
       h("div", { style: { maxHeight: 260, overflowY: "auto" } }, L.map(f => h("label", { key: f.fac, style: { display: "flex", gap: 8, padding: "4px 0", alignItems: "baseline" } },
         h("input", { type: "checkbox", checked: asg.facs.includes(f.fac), onChange: e => setAsg({ ...asg, facs: e.target.checked ? [...asg.facs, f.fac] : asg.facs.filter(x => x !== f.fac) }) }),
         h("span", null, h("b", null, f.fac), ` · ${f.apto || "sin apto"} · ${turP(f.v)}${f.sop ? " · soporte " + f.sop : ""}${f.f !== D ? " · " + turFl(f.f) : ""}`, h("span", { className: "tenue" }, f.pagos.length ? " · hoy cruzada con " + f.pagos.map(x => x.dat ? "tarjeta ··" + x.t4 : x.desc).join(" + ") : " · sin pago"))))),
-      h("p", { style: { margin: "8px 0", fontWeight: 600, color: Math.abs(falta) < 1 ? "var(--ok)" : "var(--error)" } }, `Marcadas: ${turP(suma)}. ` + (Math.abs(falta) < 1 ? "Suman igual que el pago." : falta > 0 ? `Faltan ${turP(falta)}.` : `Se pasa por ${turP(-falta)}.`)),
-      h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
-        h("button", { type: "button", className: "btn btn-primario btn-sm", disabled: !!oc || !sel.length || Math.abs(falta) >= 1, onClick: () => guardarCruce(p.k, { facs: sel.map(f => f.fac), v: p.v, det: p.dat ? `${p.fr} ··${p.t4} · aut. ${p.aut}` : p.desc }) }, oc === "cruce" ? "Guardando…" : "Guardar asignación"),
+      h("p", { style: { margin: "8px 0", fontWeight: 600, color: Math.abs(falta) < 1 || (sel.length && asg.pf?.on && falta > 0) ? "var(--ok)" : "var(--error)" } }, `Marcadas: ${turP(suma)}. ` + (Math.abs(falta) < 1 ? "Suman igual que el pago." : falta > 0 ? `Faltan ${turP(falta)}.` : `Se pasa por ${turP(-falta)}.`)),
+      sel.length > 0 && falta >= 1 && camposPf(falta),
+      h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
+        h("button", { type: "button", className: "btn btn-primario btn-sm", disabled: !!oc || !sel.length || (Math.abs(falta) >= 1 && !(falta > 0 && asg.pf?.on)), onClick: () => guardarCruce(p.k, { p, suma, facs: sel.map(f => f.fac), v: p.v, det: p.dat ? `${p.fr} ··${p.t4} · aut. ${p.aut}` : p.desc }) }, oc === "cruce" ? "Guardando…" : "Guardar asignación"),
         h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => setAsg(null) }, "Cancelar")));
   };
   let agregarExtra = async () => {
@@ -14490,9 +14549,10 @@ function TurPantalla({ ses, notificar }) {
          ["(−) QR, Nequi y transferencias que entraron este día (banco)", -R.dir],
          ...(R.A?.antes ?? []).map(p => [`(−) Factura ${p.fac}${p.tv ? " · " + p.tv : ""} de este día pagada el ${turFl(p.d)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, -p.v]),
          ...(R.A?.despues ?? []).map(p => [`(+) Pago de este día que es de la factura ${p.fac}${p.tv ? " · " + p.tv : ""} del ${turFl(p.ff)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, p.v]),
+         ...(R.A?.porFact ?? []).map(x => [`(+) Pago de este día por facturar el ${turFl(x.c.fecha)}${x.espera ? ` (factura ${x.espera.fac})` : ""}: ${turDetPago(x.p)}`, x.p.v]),
          ["= Diferencia", R.dif, !0]].map(([t, v, b], i) => h("tr", { key: i }, h("td", null, b ? h("b", null, t) : t), h("td", num, b ? h("b", null, turP(v)) : turP(v)))))),
       Math.abs(R.dif) >= 1 && h("p", { style: { marginBottom: 0 } }, R.dif > 0 ? "Hay facturas sin su pago" : "Entró plata que no tiene factura", ": la explicación de cada caso está en las novedades del día."),
-      Math.abs(R.dif) < 1 && h("p", { className: "tenue", style: { marginBottom: 0 } }, "Todo lo facturado este día tiene su pago.")),
+      Math.abs(R.dif) < 1 && h("p", { className: "tenue", style: { marginBottom: 0 } }, (R.A?.porFact ?? []).length ? `Cuadra. Quedan ${turP(R.A.porFact.reduce((a, x) => a + x.p.v, 0))} pagados este día que se facturan otro día.` : "Todo lo facturado este día tiene su pago.")),
     R.A && (R.A.antes.length > 0 || R.A.despues.length > 0) && h("section", { className: "panel" }, h("h3", { style: { marginTop: 0 } }, "Pagos y facturas en días distintos (medianoche, fin de semana o festivo)"),
       h("ul", { style: { margin: 0, paddingLeft: 20 } },
         R.A.antes.map(p => h("li", { key: "a" + p.k + p.fac }, `La factura ${p.fac} (${p.apto ? "apto " + p.apto : "sin apto"}${p.tv ? ", " + p.tv.toLowerCase() : ""}) es de este día, pero el pago con ${p.dat ? "tarjeta ··" + p.t4 : p.medio} por ${turP(p.v)} quedó el ${turFl(p.d)}. Se suma a lo pagado de este día.`)),
@@ -14514,6 +14574,10 @@ function TurPantalla({ ses, notificar }) {
           n.fact && asg?.k === n.k && !cerrado && panelPago(n.fact),
           n.pago && puede && !cerrado && h("button", { type: "button", className: "btn btn-sm", style: { marginBottom: 6 }, onClick: () => irExtra({ ...conPago(n.pago), fac: (R.huecos ?? []).length === 1 ? R.huecos[0].fac : "" }) }, "Registrar la factura de este pago"),
           n.pago && !n.pago.v0 && R.A && puede && !cerrado && h("button", { type: "button", className: "btn btn-sm", style: { margin: "0 0 6px 6px" }, onClick: () => setAsg(asg?.k === n.pago.k ? null : { k: n.pago.k, facs: [], b: "" }) }, "Asignar a facturas"),
+          n.pago && R.A && puede && !cerrado && h("button", { type: "button", className: "btn btn-sm", style: { margin: "0 0 6px 6px" }, onClick: () => setAsg(asg?.k === "pf" + n.pago.k ? null : { k: "pf" + n.pago.k, pf: pfNuevo(n.pago.v) }) }, "Se factura después"),
+          n.pago && asg?.k === "pf" + n.pago.k && !cerrado && h("div", { style: { border: "1px solid var(--linea-fuerte)", borderRadius: 8, padding: 12, margin: "6px 0 10px" } }, h("b", null, `Dejar por facturar ${turP(n.pago.v)}`), camposPf(n.pago.v, !0),
+            h("div", { style: { display: "flex", gap: 8, marginTop: 8 } }, h("button", { type: "button", className: "btn btn-primario btn-sm", disabled: !!oc, onClick: () => correr(async q => guardarEn(pfCambios(n.pago, n.pago.v, q, {})), "Quedó por facturar.") }, "Guardar"), h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => setAsg(null) }, "Cancelar"))),
+          n.pf && puede && !cerrado && numeroPf(n.pf),
           n.pago && asg?.k === n.pago.k && !asg.pg && !cerrado && panelAsignar(n.pago),
           h("div", null, h("b", null, "Cómo se soluciona:"), h("ol", { style: { margin: "4px 0 8px", paddingLeft: 22 } }, n.pasos.map((t, j) => h("li", { key: j }, t)))),
           h("label", { className: "campo", style: { display: "block" } }, h("span", null, "Qué se hizo"),
@@ -14526,7 +14590,7 @@ function TurPantalla({ ses, notificar }) {
     Object.keys({ ...dia.cruces, ...dia.pagosDe }).length > 0 && h("section", { className: "panel", id: "tur-cruces" },
       h("h2", null, "Pagos asignados a mano"),
       h("ul", { style: { margin: 0, paddingLeft: 20 } }, Object.entries(dia.pagosDe ?? {}).map(([f, c]) => h("li", { key: f, style: { marginBottom: 6 } }, `${f} se pagó con ${c.pagos.map(p => `${turP(p.v)} (${p.det}${p.d !== D ? ", " + turFl(p.d) : ""})`).join(" + ")}. `, h("span", { className: "tenue" }, `${c.por} · ${cmFh(c.fecha)} `),
-        !(R.A?.F ?? []).some(x => x.fac === f && x.pagos.some(p => p.mano)) && h("span", { className: "est est-alerta" }, "No se aplica: cambió el valor o falta el pago. Quítela y asígnela de nuevo"), " ",
+        turCruceTodo(S).porFact.some(x => x.espera?.fac === f) ? h("span", { className: "est est-atencion" }, "Falta la factura en las auditorías") : !(R.A?.F ?? []).some(x => x.fac === f && x.pagos.some(p => p.mano)) && h("span", { className: "est est-alerta" }, "No se aplica: cambió el valor o falta el pago. Quítela y asígnela de nuevo"), " ",
         puede && !cerrado && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => guardarPagoDe(f, null) }, "Quitar"))), Object.entries(dia.cruces ?? {}).map(([k, c]) => h("li", { key: k, style: { marginBottom: 6 } }, `${turP(c.v)} (${c.det}) cubre ${c.facs.join(" + ")}. `, h("span", { className: "tenue" }, `${c.por} · ${cmFh(c.fecha)} `),
         !(R.A?.V ?? []).some(f => c.facs.includes(f.fac) && f.pagos.some(x => x.mano && x.d === D)) && h("span", { className: "est est-alerta" }, "No se aplica: cambió el valor o falta una factura. Quítela y asígnela de nuevo"), " ",
         puede && !cerrado && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => guardarCruce(k, null) }, "Quitar"))))),
@@ -14627,6 +14691,14 @@ function TurPantalla({ ses, notificar }) {
       h("div", { className: "acciones" }, h("button", { type: "button", className: "btn" + (modo === "dia" ? " btn-primario" : ""), onClick: () => setModo("dia") }, "Día"), h("button", { type: "button", className: "btn" + (modo === "mes" ? " btn-primario" : ""), onClick: () => setModo("mes") }, "Resumen del mes"))),
     modo === "dia" && pend.length > 0 && h("section", { className: "panel" }, h("b", null, `Días por verificar (${pend.length}): `),
       pend.slice(0, 31).map(f => h("button", { key: f, type: "button", className: "btn btn-sm" + (f === D ? " btn-primario" : ""), style: { margin: "2px 4px", textTransform: "capitalize" }, onClick: () => setD(f) }, turFl(f)))),
+    (() => { let L = turCruceTodo(S).porFact; return L.length > 0 && h("section", { className: "panel", id: "tur-porfact" },
+      h("h2", null, `Pagos por facturar (${L.length})`),
+      h("p", { className: "tenue", style: { fontSize: 12.5 } }, "Ya entraron al banco y falta la factura. Cada uno sale de esta lista cuando su factura aparece en las auditorías o en «Facturas fuera del software de manillas»."),
+      L.map(x => h("div", { key: x.d + x.k, style: { borderTop: "1px solid var(--linea)", padding: "8px 0" } },
+        h("div", null, h("b", null, turP(x.p.v)), ` · pago del ${turFl(x.d)} (${turDetPago(x.p)}) · se factura el ${turFl(x.c.fecha)}. ${x.c.nota || ""} `, x.c.fecha < hoy && !x.espera ? h("span", { className: "est est-alerta" }, "Atrasado") : h("span", { className: "est est-atencion" }, x.espera ? `Falta la ${x.espera.fac} en las auditorías` : "Falta el número"), h("span", { className: "tenue" }, ` ${x.c.por}`)),
+        puede && numeroPf(x),
+        h("div", { style: { display: "flex", gap: 8 } }, h("button", { type: "button", className: "btn btn-sm", onClick: () => { setD(x.d); setModo("dia"); } }, "Ver el día del pago"),
+          puede && !S.dia[x.d]?.cierre && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => quitarPf(x) }, "Quitar"))))); })(),
     modo === "dia" ? vistaDia : vistaMes);
 }
 
