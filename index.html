@@ -10277,6 +10277,18 @@ function prIca(ing, ent) {
   return { filas, base, tarifa, avP, sob, ica: Math.round(ica), avisos: Math.round(avisos), bomb: Math.round(bomb), total: Math.round(ica) + Math.round(avisos) + Math.round(bomb), icaR, avR, boR, totalR: icaR + avR + boR };
 }
 
+/* Creditos del mes en las cuentas de IVA descontable: las notas credito de proveedores restan del IVA del mismo tercero.
+   Si el balance se exporto con la nota de prorrateo ya contabilizada, casi todos los terceros traen credito: en ese caso se separa
+   la parte del prorrateo (credito = nota credito + (debito − nota credito) × % al gasto). Devuelve la nota credito de cada linea. */
+function prNotasCre(iva, pGasto) {
+  let conDeb = iva.filter(x => x[4] > .5), amb = conDeb.filter(x => x[5] > .5);
+  let ya = amb.length >= 3 && amb.length >= conDeb.length / 2;
+  if (!ya || !(pGasto < 1)) return { ya, claro: !ya, nc: iva.map(x => ya ? 0 : x[5]) };
+  let nc = iva.map(([, , , , deb, cre]) => { if (cre < .5) return 0; let x = Math.round((cre - deb * pGasto) / (1 - pGasto)); return Math.abs(x) <= 4 ? 0 : x; });
+  /* si el porcentaje de la nota registrada no es el de estos ingresos, no se puede separar */
+  let claro = nc.every(x => x >= 0) && nc.filter(x => x > 0).length < iva.length / 2;
+  return { ya, claro, nc: claro ? nc : iva.map(() => 0) };
+}
 /* calculo del prorrateo y de la nota de contabilidad */
 function prCalcular(D, cfg, P, ent) {
   let clase = (cod, nom) => cfg.clasif?.[cod] ?? prClaseDef(cod, nom);
@@ -10285,21 +10297,23 @@ function prCalcular(D, cfg, P, ent) {
   for (const x of ing) S[x.clase] += x.neto;
   let total = S.grav + S.excl + S.nog + S.desc;
   let pGrav = total ? S.grav / total : 0, pGasto = total ? (S.excl + S.nog + S.desc) / total : 0;
-  let ter = D.iva.map(([cta, nom, ter, id, deb, cre]) => {
-    let gasto = Math.trunc(deb * pGasto + 1e-9);
-    return { cta, nom, ter, id, deb, cre, gasto, deduc: prR(deb - gasto) };
+  let NCr = prNotasCre(D.iva, pGasto);
+  let ter = D.iva.map(([cta, nom, ter, id, deb, cre], i) => {
+    let nc = NCr.nc[i], neto = prR(deb - nc), gasto = Math.trunc(neto * pGasto + (neto < 0 ? -1e-9 : 1e-9)) || 0;
+    return { cta, nom, ter, id, deb, cre, nc, neto, gasto, deduc: prR(neto - gasto) };
   });
   let ctas = [...new Set(ter.map(t => t.cta))].sort().map(cta => {
     let L = ter.filter(t => t.cta === cta);
-    return { cta, nom: D.ctaNom[cta] ?? "", deb: prR(L.reduce((s, t) => s + t.deb, 0)), gasto: L.reduce((s, t) => s + t.gasto, 0), deduc: prR(L.reduce((s, t) => s + t.deduc, 0)), n: L.length };
+    return { cta, nom: D.ctaNom[cta] ?? "", deb: prR(L.reduce((s, t) => s + t.deb, 0)), nc: prR(L.reduce((s, t) => s + t.nc, 0)), neto: prR(L.reduce((s, t) => s + t.neto, 0)), gasto: L.reduce((s, t) => s + t.gasto, 0), deduc: prR(L.reduce((s, t) => s + t.deduc, 0)), n: L.length };
   });
-  let ivaTot = prR(ter.reduce((s, t) => s + t.deb, 0)), gastoTot = ter.reduce((s, t) => s + t.gasto, 0);
+  let debTot = prR(ter.reduce((s, t) => s + t.deb, 0)), ncTot = prR(ter.reduce((s, t) => s + t.nc, 0)), ivaTot = prR(debTot - ncTot), gastoTot = ter.reduce((s, t) => s + t.gasto, 0);
   /* asientos: por cada cuenta de IVA, debitos al gasto y luego creditos al IVA (mismo orden de la nota de mayo) */
   let asientos = [];
   for (const c of ctas) {
-    let L = ter.filter(t => t.cta === c.cta && t.gasto > 0);
-    for (const t of L) asientos.push({ cta: P.ctaGasto, ter: t.nom, id: t.id, deb: t.gasto, cre: 0, ivaCta: c.cta });
-    for (const t of L) asientos.push({ cta: c.cta, ter: t.nom, id: t.id, deb: 0, cre: t.gasto, ivaCta: c.cta });
+    /* si la nota credito supera las compras del tercero, el asiento va al reves (devuelve gasto) */
+    let L = ter.filter(t => t.cta === c.cta && t.gasto !== 0);
+    for (const t of L) asientos.push({ cta: P.ctaGasto, ter: t.nom, id: t.id, deb: Math.max(0, t.gasto), cre: Math.max(0, -t.gasto), ivaCta: c.cta });
+    for (const t of L) asientos.push({ cta: c.cta, ter: t.nom, id: t.id, deb: Math.max(0, -t.gasto), cre: Math.max(0, t.gasto), ivaCta: c.cta });
   }
   let sumD = asientos.reduce((s, a) => s + a.deb, 0), sumC = asientos.reduce((s, a) => s + a.cre, 0);
   /* validaciones */
@@ -10312,16 +10326,16 @@ function prCalcular(D, cfg, P, ent) {
   /^\d{4,}$/.test(prT(P.ctaGasto)) ? ok("Cuenta del gasto", P.ctaGasto) : ok("Cuenta del gasto", "Digite la cuenta de gasto (p. ej. 511570).", "err");
   D.desde === D.mes + "-01" && D.hasta === prFinMes(D.mes) ? ok("Solo movimientos del mes", `Balances del ${prIsoFd(D.desde)} al ${prIsoFd(D.hasta)}: se usan d\xE9bitos y cr\xE9ditos del periodo, no saldos`) : ok("Solo movimientos del mes", `Los archivos van del ${prIsoFd(D.desde)} al ${prIsoFd(D.hasta)}. Exporte el balance solo del mes (del d\xEDa 1 al \xFAltimo d\xEDa).`, "err");
   D.tieneIng ? ok("Ingresos del mes", `${ing.length} cuentas \xB7 total ${prMon(total)}`) : ok("Ingresos del mes", "No se carg\xF3 el balance de ingresos (clase 4).", "err");
-  D.tieneIva ? ok("IVA descontable del mes", `${ter.length} l\xEDneas por tercero \xB7 ${prMon(ivaTot)}`) : ok("IVA descontable del mes", "No se carg\xF3 el balance de IVA (cuenta 2408).", "err");
+  D.tieneIva ? ok("IVA descontable del mes", `${ter.length} l\xEDneas por tercero \xB7 ${ncTot > .5 ? `${prMon(debTot)} − notas cr\xE9dito ${prMon(ncTot)} = ` : ""}${prMon(ivaTot)}`) : ok("IVA descontable del mes", "No se carg\xF3 el balance de IVA (cuenta 2408).", "err");
   total > 0 ? ok("Proporcionalidad", `Gravado ${prPct(pGrav, 4)} + al gasto ${prPct(pGasto, 4)} = ${prPct(pGrav + pGasto, 4)}`, Math.abs(pGrav + pGasto - 1) < 1e-9 ? "ok" : "err") : D.tieneIng && ok("Proporcionalidad", "El total de ingresos del mes es cero o negativo.", "err");
   Math.abs(sumD - sumC) < .5 ? ok("Sumas iguales", `D\xE9bitos ${prMon(sumD)} = Cr\xE9ditos ${prMon(sumC)}`) : ok("Sumas iguales", `D\xE9bitos ${prMon(sumD)} ≠ Cr\xE9ditos ${prMon(sumC)}`, "err");
-  let malT = ter.filter(t => t.gasto > 0 && !asientos.some(a => a.cta === t.cta && a.id === t.id && a.cre === t.gasto));
+  let malT = ter.filter(t => t.gasto !== 0 && !asientos.some(a => a.cta === t.cta && a.id === t.id && a.cre - a.deb === t.gasto));
   malT.length ? ok("D\xE9bito = cr\xE9dito por tercero", `${malT.length} tercero(s) sin contrapartida.`, "err") : asientos.length && ok("D\xE9bito = cr\xE9dito por tercero", `${asientos.length / 2} terceros: cada d\xE9bito a ${P.ctaGasto} tiene su cr\xE9dito en la cuenta de IVA`);
   let esperado = ivaTot * pGasto, difT = esperado - gastoTot;
   ivaTot && ok("Gasto = IVA \xD7 % al gasto", `${prMon(ivaTot)} \xD7 ${prPct(pGasto, 4)} = ${prMon(esperado)}; nota ${prMon(gastoTot)} (diferencia ${prFmt(difT)} por truncar cada l\xEDnea)`, Math.abs(difT) <= ter.length + 1 ? "ok" : "err");
-  let exceso = ter.filter(t => t.gasto > t.deb + .5);
+  let exceso = ter.filter(t => t.gasto > Math.max(0, t.neto) + .5);
   exceso.length && ok("Cr\xE9dito ≤ IVA del tercero", `${exceso.length} tercero(s) con gasto mayor que su IVA.`, "err");
-  let sinId = ter.filter(t => t.gasto > 0 && !/^\d+$/.test(t.id));
+  let sinId = ter.filter(t => t.gasto !== 0 && !/^\d+$/.test(t.id));
   sinId.length ? ok("Identificaci\xF3n de terceros", `Sin NIT num\xE9rico: ${sinId.map(t => t.nom).join(", ")}`, "err") : ter.length && ok("Identificaci\xF3n de terceros", "Todos los terceros tienen NIT o c\xE9dula");
   /* avisos de revision */
   let av = [...(D.avisos ?? [])];
@@ -10329,11 +10343,13 @@ function prCalcular(D, cfg, P, ent) {
   for (const x of ing) if (x.neto < -.5 && x.clase !== "desc" && !(x.deb > 1000 && x.cre > 0)) av.push(`${x.cod} ${x.nom}: ingreso neto negativo (${prMon(x.neto)}); resta de los ingresos ${PR_CLASE_TXT[x.clase].toLowerCase()}s.`);
   let nuevas = ing.filter(x => x.auto && Math.abs(x.neto) > .5 && Object.keys(cfg.clasif ?? {}).length);
   nuevas.length && av.push(`Cuentas sin clasificaci\xF3n guardada (se clasificaron autom\xE1ticamente): ${nuevas.map(x => `${x.cod} ${x.nom} → ${PR_CLASE_TXT[x.clase]}`).join("; ")}. Confirme en la tabla de ingresos.`);
-  let conCre = ter.filter(t => t.cre > .5);
-  conCre.length && av.push(`Hay cr\xE9ditos en cuentas de IVA de ${conCre.length} tercero(s) (${prMon(conCre.reduce((s, t) => s + t.cre, 0))}). El prorrateo se calcula sobre los d\xE9bitos del mes; si ya registr\xF3 una nota de prorrateo para este mes, no la registre dos veces.`);
+  let notas = ter.filter(t => t.nc > .5);
+  notas.length && ok("Notas cr\xE9dito restadas", notas.map(t => `${t.nom} (${t.cta}): ${prMon(t.deb)} − ${prMon(t.nc)} = ${prMon(t.neto)}`).join("; "));
+  for (const t of notas) if (t.neto < -.5) av.push(`${t.nom} (${t.cta}): las notas cr\xE9dito (${prMon(t.nc)}) superan las compras del mes (${prMon(t.deb)}). Su asiento va al rev\xE9s: devuelve ${prMon(-t.gasto)} del gasto a la cuenta de IVA.`);
+  NCr.ya && av.push(NCr.claro ? "El balance de IVA ya trae contabilizada la nota de prorrateo de este mes (casi todos los terceros tienen cr\xE9dito). Esa parte no se resta del IVA; no registre la nota dos veces." : "El balance de IVA parece traer contabilizada una nota de prorrateo con otro porcentaje, y no se pueden separar las notas cr\xE9dito: el c\xE1lculo queda sobre los d\xE9bitos. Exporte el balance sin la nota de prorrateo.");
   let estado = chk.some(c => c.e === "err") ? "err" : chk.some(c => c.e === "warn") ? "warn" : "ok";
   let ica = prIca(ing, ent);
-  return { ica, ing, S, total, pGrav, pGasto, ter, ctas, ivaTot, gastoTot, deducTot: prR(ivaTot - gastoTot), asientos, sumD, sumC, chk, av, estado };
+  return { ica, ing, S, total, pGrav, pGasto, ter, ctas, debTot, ncTot, notas, ivaTot, gastoTot, deducTot: prR(ivaTot - gastoTot), asientos, sumD, sumC, chk, av, estado };
 }
 
 /* ---------- archivo .xls (BIFF8) para importar en World Office ---------- */
@@ -10465,13 +10481,13 @@ async function prXlsx(D, R, P) {
   add(["% deducible (gravados / total)", "", "", "", "", { p: R.pGrav }], "tot");
   add(["% al gasto (excluidos + descuentos + no gravados)", "", "", "", "", { p: R.pGasto }], "tot"); add([]);
   add(["IVA DESCONTABLE DEL MES POR CUENTA"], "sec");
-  add(["Cuenta", "Nombre", "", "D\xE9bitos (IVA del mes)", "Deducci\xF3n", "Gasto"], "enc");
-  for (const c of R.ctas) add([c.cta, c.nom, "", c.deb, c.deduc, c.gasto]);
-  add(["", "Total", "", R.ivaTot, R.deducTot, R.gastoTot], "tot"); add([]);
+  add(["Cuenta", "Nombre", "", "D\xE9bitos del mes", "Notas cr\xE9dito", "IVA neto", "Deducci\xF3n", "Gasto"], "enc");
+  for (const c of R.ctas) add([c.cta, c.nom, "", c.deb, c.nc, c.neto, c.deduc, c.gasto]);
+  add(["", "Total", "", R.debTot, R.ncTot, R.ivaTot, R.deducTot, R.gastoTot], "tot"); add([]);
   add(["DETALLE POR TERCERO"], "sec");
-  add(["Cuenta", "Tercero", "Identificaci\xF3n", "D\xE9bitos (IVA del mes)", "Deducci\xF3n", "Gasto (truncado)"], "enc");
-  for (const t of R.ter) add([t.cta, t.nom, t.ter, t.deb, t.deduc, t.gasto]);
-  add(["", "Total", "", R.ivaTot, R.deducTot, R.gastoTot], "tot"); add([]);
+  add(["Cuenta", "Tercero", "Identificaci\xF3n", "D\xE9bitos del mes", "Notas cr\xE9dito", "IVA neto", "Deducci\xF3n", "Gasto (truncado)"], "enc");
+  for (const t of R.ter) add([t.cta, t.nom, t.ter, t.deb, t.nc, t.neto, t.deduc, t.gasto]);
+  add(["", "Total", "", R.debTot, R.ncTot, R.ivaTot, R.deducTot, R.gastoTot], "tot"); add([]);
   add(["PROVISI\xD3N DE ICA DEL MES"], "sec");
   add(["Cuenta", "Nombre", "", "", "Ingreso neto", "Tratamiento en ICA"], "enc");
   for (const f of R.ica.filas) Math.abs(f.neto) > .5 && add([f.cod, f.nom, "", "", f.neto, PR_ICA_TXT[f.cl] ?? f.cl]);
@@ -10491,7 +10507,7 @@ async function prXlsx(D, R, P) {
   z.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Prorrateo IVA" sheetId="1" r:id="rId1"/><sheet name="Nota contable" sheetId="2" r:id="rId2"/></sheets></workbook>`);
   z.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
   z.file("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0;[Red]-#,##0"/><numFmt numFmtId="165" formatCode="0.0000%"/></numFmts><fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF3E424F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="165" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
-  z.file("xl/worksheets/sheet1.xml", hoja(T, [12, 52, 26, 18, 18, 18]));
+  z.file("xl/worksheets/sheet1.xml", hoja(T, [12, 52, 26, 18, 18, 18, 18, 18]));
   z.file("xl/worksheets/sheet2.xml", hoja(N, [12, 52, 16, 16, 16]));
   return z.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
@@ -10613,7 +10629,7 @@ function PrSeccion({ vista, ses, notificar, soloLectura, ir, entidad }) {
           prH(eh, { t: "Ingresos del mes", v: prMon(R.total), s: `gravados ${prMon(R.S.grav)}` }),
           prH(eh, { t: "% deducible", v: prPct(R.pGrav, 4), s: "ingresos gravados / total" }),
           prH(eh, { t: "% al gasto", v: prPct(R.pGasto, 4), s: "excluidos + descuentos + no gravados" }),
-          prH(eh, { t: "IVA descontable del mes", v: prMon(R.ivaTot), s: `${R.ter.length} l\xEDneas por tercero` }),
+          prH(eh, { t: "IVA descontable del mes", v: prMon(R.ivaTot), s: R.ncTot > .5 ? `ya restadas notas cr\xE9dito por ${prMon(R.ncTot)}` : `${R.ter.length} l\xEDneas por tercero` }),
           prH(eh, { t: "IVA al gasto", v: prMon(R.gastoTot), s: `queda deducible ${prMon(R.deducTot)}` }),
           prH(eh, { t: "Provisi\xF3n ICA del mes", v: prMon(R.ica.total), s: `redondeado ${prMon(R.ica.totalR)}` })),
         R.av.length > 0 && prH("div", { className: "aviso aviso-adv espacio" }, prH("div", null, prH("b", null, "Para revisar"), prH("ul", { style: { margin: "6px 0 0", paddingLeft: "18px" } }, R.av.map((a, i) => prH("li", { key: i }, a)))))),
@@ -10653,15 +10669,15 @@ function PrSeccion({ vista, ses, notificar, soloLectura, ir, entidad }) {
       /* IVA */
       prH("section", { className: "panel" },
         prH("h2", null, "2. IVA descontable del mes"),
-        prH("p", { className: "sub" }, `D\xE9bitos del mes en las cuentas 240802 y 240803 por tercero (sin la DIAN). Gasto = d\xE9bito \xD7 ${prPct(R.pGasto, 4)}, truncado al peso como en la hoja de mayo.`),
+        prH("p", { className: "sub" }, `D\xE9bitos del mes menos notas cr\xE9dito en las cuentas 240802 y 240803 por tercero (sin la DIAN). Gasto = IVA neto \xD7 ${prPct(R.pGasto, 4)}, truncado al peso como en la hoja de mayo.`),
         prH("div", { className: "tabla-scroll espacio" }, prH("table", { className: "t-datos" },
-          prH("thead", null, prH("tr", null, ["Cuenta", "Nombre", "IVA del mes", "Deducible", "Gasto"].map((t, i) => prH("th", { key: i, className: i > 1 ? "a-right" : "" }, t)))),
-          prH("tbody", null, R.ctas.map(c => prH("tr", { key: c.cta }, prH("td", { className: "num" }, c.cta), prH("td", null, c.nom, prH("span", { className: "tenue" }, ` \xB7 ${c.n} tercero${c.n > 1 ? "s" : ""}`)), prH("td", { className: "a-right num" }, prFmt(c.deb)), prH("td", { className: "a-right num" }, prFmt(c.deduc)), prH("td", { className: "a-right num" }, prFmt(c.gasto))))),
-          prH("tfoot", null, prH("tr", { className: "vx-tot" }, prH("td", null), prH("td", null, prH("b", null, "Total")), prH("td", { className: "a-right num" }, prH("b", null, prFmt(R.ivaTot))), prH("td", { className: "a-right num" }, prH("b", null, prFmt(R.deducTot))), prH("td", { className: "a-right num" }, prH("b", null, prFmt(R.gastoTot))))))),
+          prH("thead", null, prH("tr", null, ["Cuenta", "Nombre", "D\xE9bitos", "Notas cr\xE9dito", "IVA neto", "Deducible", "Gasto"].map((t, i) => prH("th", { key: i, className: i > 1 ? "a-right" : "" }, t)))),
+          prH("tbody", null, R.ctas.map(c => prH("tr", { key: c.cta }, prH("td", { className: "num" }, c.cta), prH("td", null, c.nom, prH("span", { className: "tenue" }, ` \xB7 ${c.n} tercero${c.n > 1 ? "s" : ""}`)), prH("td", { className: "a-right num" }, prFmt(c.deb)), prH("td", { className: "a-right num" }, c.nc ? prFmt(-c.nc) : ""), prH("td", { className: "a-right num" }, prFmt(c.neto)), prH("td", { className: "a-right num" }, prFmt(c.deduc)), prH("td", { className: "a-right num" }, prFmt(c.gasto))))),
+          prH("tfoot", null, prH("tr", { className: "vx-tot" }, prH("td", null), prH("td", null, prH("b", null, "Total")), prH("td", { className: "a-right num" }, prH("b", null, prFmt(R.debTot))), prH("td", { className: "a-right num" }, R.ncTot ? prH("b", null, prFmt(-R.ncTot)) : ""), prH("td", { className: "a-right num" }, prH("b", null, prFmt(R.ivaTot))), prH("td", { className: "a-right num" }, prH("b", null, prFmt(R.deducTot))), prH("td", { className: "a-right num" }, prH("b", null, prFmt(R.gastoTot))))))),
         prH("details", { className: "espacio" }, prH("summary", null, prH("b", null, `Detalle por tercero (${R.ter.length})`)),
           prH("div", { className: "tabla-scroll espacio" }, prH("table", { className: "t-datos" },
-            prH("thead", null, prH("tr", null, ["Cuenta", "Tercero", "Identificaci\xF3n", "IVA del mes", "Deducible", "Gasto"].map((t, i) => prH("th", { key: i, className: i > 2 ? "a-right" : "" }, t)))),
-            prH("tbody", null, R.ter.map((t, i) => prH("tr", { key: i }, prH("td", { className: "num" }, t.cta), prH("td", null, t.nom), prH("td", { className: "tenue num" }, t.ter), prH("td", { className: "a-right num" }, prFmt(t.deb)), prH("td", { className: "a-right num" }, prFmt(t.deduc)), prH("td", { className: "a-right num" }, prH("b", null, prFmt(t.gasto)))))))))),
+            prH("thead", null, prH("tr", null, ["Cuenta", "Tercero", "Identificaci\xF3n", "D\xE9bitos", "Notas cr\xE9dito", "IVA neto", "Deducible", "Gasto"].map((t, i) => prH("th", { key: i, className: i > 2 ? "a-right" : "" }, t)))),
+            prH("tbody", null, R.ter.map((t, i) => prH("tr", { key: i }, prH("td", { className: "num" }, t.cta), prH("td", null, t.nom), prH("td", { className: "tenue num" }, t.ter), prH("td", { className: "a-right num" }, prFmt(t.deb)), prH("td", { className: "a-right num" }, t.nc ? prFmt(-t.nc) : ""), prH("td", { className: "a-right num" }, prFmt(t.neto)), prH("td", { className: "a-right num" }, prFmt(t.deduc)), prH("td", { className: "a-right num" }, prH("b", null, prFmt(t.gasto)))))))))),
       /* nota */
       prH("section", { className: "panel" },
         prH("h2", null, "3. Nota de contabilidad para World Office"),
