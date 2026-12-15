@@ -2348,7 +2348,10 @@ function dcmParseDian(its) {
   let dig = fila(/^1\.\s*A[ñn]o/i).filter(x => /^\d$/.test(T(x.s))).slice(0, 4).map(x => T(x.s)).join("");
   if (!/^20\d\d$/.test(dig)) { let top = its.filter(x => /^\d$/.test(T(x.s))).sort((a, b) => b.y - a.y); let y0 = top[0]?.y; dig = top.filter(x => Math.abs(x.y - y0) <= 3).sort((a, b) => a.x - b.x).slice(0, 4).map(x => T(x.s)).join(""); }
   let anio = /^20\d\d$/.test(dig) ? +dig : null;
-  let per = +(fila(/^3\.\s*Per[íi]odo/i).find(x => /^\d{1,2}$/.test(T(x.s)))?.s ?? 0) || null;
+  /* el periodo va en dos casillas («1» «0» = 10): se juntan los dígitos que están seguidos a la derecha del rótulo */
+  let pd = fila(/^3\.\s*Per[íi]odo/i).filter(x => /^\d{1,2}$/.test(T(x.s))), per = pd[0] ? T(pd[0].s) : "";
+  if (per.length === 1 && pd[1] && /^\d$/.test(T(pd[1].s)) && pd[1].x - pd[0].x < 20) per += T(pd[1].s);
+  per = +per || null; if (per > 12) per = null;
   let otros = nForm.filter(n => n !== formulario);
   let R = {};
   for (const L of lab) {
@@ -2416,6 +2419,17 @@ function dcmComparar(tipo, D, S) {
   let sanciones = tipo === "reteica" ? Math.max(0, (dr[31] || 0) - (dr[28] || 0)) : (def.sanc ?? []).reduce((a, j) => a + (dr[j] || 0), 0);
   return { filas, act, malas: filas.filter(f => !f.ok).length + act.filter(a => !a.ok).length, sanciones };
 }
+/* lo que debió declararse en enero cuando ahí también se declararon retenciones del año anterior que habían quedado pendientes */
+function dcmConAnterior(S, L, cfg) {
+  if (!S || S.faltan || S.error || !L.length) return S;
+  let c = { ...S.renglones }, suma = (k, v) => { c[k] = (c[k] || 0) + v; };
+  for (const x of L) {
+    let m = Hm(x.c, x.n, cfg), f = ls.find(o => !o.grupo && o.nombre.toLowerCase().startsWith({ trabajo: "rentas de trabajo", otros: "otros pagos" }[m.concepto] ?? m.concepto)) ?? ls.find(o => o.nombre.toLowerCase().startsWith({ trabajo: "rentas de trabajo", otros: "otros pagos" }[m.concepto] ?? m.concepto)), par = f ? (m.persona === "PN" ? f.pn : f.pj) ?? f.pj : null, tar = m.tarifa || +(String(x.n).match(/(\d+(?:[.,]\d+)?)\s*%/)?.[1] ?? "0").replace(",", ".") / 100;
+    if (String(x.c).startsWith("2367")) suma(131, Yl(x.v)); else if (par) { suma(par[1], Yl(x.v)); tar && suma(par[0], Yl(x.v / tar)); }
+  }
+  c[130] = dcmRetFilas().reduce((a, k) => a + (c[k] || 0), 0) - (c[129] || 0); c[134] = (c[131] || 0) + (c[132] || 0) - (c[133] || 0); c[136] = c[130] + c[134] + (c[135] || 0); c[138] = c[136] + (c[137] || 0);
+  return { ...S, renglones: c };
+}
 var dcmChip = (cls, t) => dcmH("span", { className: "est " + cls }, t);
 function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener, icaDocs, ivaDocs, retPeriodos, setIca, setIva, setRet }) {
   let sc = S => S?.cruzado ?? S;
@@ -2430,22 +2444,28 @@ function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener
     vivo && (setSis(out), setCargando(!1));
   })(); return () => { vivo = !1; }; }, [anio, mesesBalance, config, icaDocs, ivaDocs, retPeriodos]);
   let anios = [...new Set([...mesesBalance.map(m => m.anio), ...Object.values(decl ?? {}).map(d => d.anio), new Date().getFullYear()])].sort((a, b) => b - a);
-  let guardar = async d => { let id = dcmId(d.tipo, d.anio, d.per), prev = decl?.[id]; if (prev && prev.formulario && d.formulario && prev.formulario !== d.formulario && !d.correccion && prev.correccion) return { id, omitida: !0 }; let x = { ...d, cargadoEn: new Date().toISOString(), cargadoPor: (window.EFPH_PERFIL || {}).email || "" }; await ses.store.set("ica/" + id, JSON.parse(JSON.stringify(x))); setDecl(o => ({ ...o, [id]: x })); return { id }; };
+  let guardar = async d => { let id = dcmId(d.tipo, d.anio, d.per), prev = decl?.[id]; if (prev && prev.formulario && d.formulario && prev.formulario !== d.formulario && !d.correccion) return prev.correccion ? { id, omitida: !0 } : { id, choque: prev }; let x = { ...d, cargadoEn: new Date().toISOString(), cargadoPor: (window.EFPH_PERFIL || {}).email || "" }; await ses.store.set("ica/" + id, JSON.parse(JSON.stringify(x))); setDecl(o => ({ ...o, [id]: x })); return { id }; };
   let subir = async files => {
-    let ok = 0, malos = []; setOcup("Leyendo las declaraciones…");
+    let ok = 0, malos = [], cargadas = [], choques = []; setOcup("Leyendo las declaraciones…");
     try { let pdfjs = await cmPdfJs();
       for (const f of Array.from(files)) { try { let L = await dcmLineasPdf(pdfjs, new Uint8Array(await f.arrayBuffer())), r = /4\.\s*N[úu]mero de formulario/i.test(L.join("\n")) ? dcmParseDian(L.items) : dcmParse(L);
         if (!r.tipo || !r.anio || !r.per || !Object.keys(r.renglones).length) { malos.push(f.name); continue; }
-        await guardar({ ...r, archivo: f.name, origen: "pdf" }); ok++; } catch (e) { console.warn("declaración", f.name, e); malos.push(f.name); } }
+        let g = await guardar({ ...r, archivo: f.name, origen: "pdf" }); if (g.choque) { choques.push(`${f.name}: ya hay una declaración de ${DCM_T[r.tipo].n} del periodo ${r.per} de ${r.anio} con otro formulario (${g.choque.formulario}). No se reemplazó. Si la cargada está mal, quítela en «Ver casillas» y vuelva a subir este PDF.`); continue; } ok++; cargadas.push(`${DCM_T[r.tipo].corto ?? DCM_T[r.tipo].n} ${dcmPeriodos(r.tipo, config).find(P => P.per === r.per)?.txt ?? r.per} ${r.anio}`); } catch (e) { console.warn("declaración", f.name, e); malos.push(f.name); } }
     } catch (e) { notificar("error", "No se pudo abrir el lector de PDF: " + (e?.message ?? e)); }
-    setOcup(""); ok && notificar("ok", `${ok} declaración(es) cargada(s).`); malos.length && notificar("error", `No se reconoció el formulario de: ${malos.join(", ")}. Regístrela a mano.`);
+    setOcup(""); ok && notificar("ok", `Cargada${ok > 1 ? "s" : ""}: ${cargadas.join(", ")}.`); choques.length && notificar("error", choques.join(" ")); malos.length && notificar("error", `No se reconoció el formulario de: ${malos.join(", ")}. Regístrela a mano.`);
   };
   let quitar = async id => { await ses.store.del("ica/" + id); setDecl(o => { let n = { ...o }; delete n[id]; return n; }); setSel(null); notificar("ok", "Declaración quitada."); };
   if (decl === null) return h("p", { className: "tenue" }, "Cargando declaraciones…");
 
+  /* retenciones del año anterior que quedaron en el saldo inicial y no se cancelaron con el pago de enero (el de diciembre) */
+  let retAnt = (() => {
+    let rp = (retPeriodos ?? []).find(r => r.anio === anio && r.mes === 1); if (!decl[dcmId("ret", anio, 1)]) return [];
+    return (rp?.aux ?? []).filter(c => /^236[57]/.test(String(c.codigo))).map(c => ({ c: c.codigo, n: c.nombre, v: Math.round((c.saldoInicial || 0) - c.movs.filter(S1).reduce((a, m) => a + m.debito, 0)) })).filter(x => x.v > DCM_TOL);
+  })();
+  let marcarAnt = async v => { let id = dcmId("ret", anio, 1), x = { ...decl[id], retAnt: v ? { valor: retAnt.reduce((a, y) => a + y.v, 0), por: (window.EFPH_PERFIL || {}).email || "", fecha: new Date().toISOString() } : null }; try { await ses.store.set("ica/" + id, JSON.parse(JSON.stringify(x))); setDecl(o => ({ ...o, [id]: x })); notificar("ok", v ? `Se tuvo en cuenta: las retenciones de ${anio - 1} se declararon en enero de ${anio}.` : "Se quitó la marca."); } catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); } };
   /* estado de cada periodo */
   let filasTipo = t => dcmPeriodos(t, config).map(P => {
-    let id = dcmId(t, anio, P.per), D = decl[id], S = sis[id], cerrado = anio * 12 + P.meses[1] - 1 < mesHoy, enCurso = !cerrado && anio * 12 + P.meses[0] - 1 <= mesHoy;
+    let id = dcmId(t, anio, P.per), D = decl[id], S = t === "ret" && P.per === 1 && D?.retAnt ? dcmConAnterior(sis[id], retAnt, config) : sis[id], cerrado = anio * 12 + P.meses[1] - 1 < mesHoy, enCurso = !cerrado && anio * 12 + P.meses[0] - 1 <= mesHoy;
     let C = D && S && !S.faltan && !S.error ? dcmComparar(t, D, sc(S)) : null, vence = D?.vence || S?.vence || "";
     let est = D ? (C ? (C.malas ? ["est-alerta", `${C.malas} diferencia${C.malas > 1 ? "s" : ""}`] : ["est-ok", "Coincide"]) : t === "autoret" ? ["est-info", "Declarada"] : S?.faltan ? ["est-sin", "Declarada · faltan balances"] : ["est-sin", "Declarada"])
       : !cerrado ? (enCurso ? ["est-info", "En curso"] : null) : vence && vence < hoy ? ["est-alerta", "Vencida sin declarar"] : ["est-atencion", "Pendiente por declarar"];
@@ -2518,11 +2538,6 @@ function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener
   let DCM_AJ = { ica: { k: [8, 11, 14, 16, 18, 22], imp: [18, 22] }, reteica: { k: [23, 24, 25, 27], imp: [27] }, iva: { k: [28, 39, 40, 41, 43, 67, 81, 86], imp: [67, 81, 86] }, ret: { k: [130, 134, 135, 136], imp: [130, 134, 135, 136] } };
   /* retención: un periodo sin declaración cargada cuyo plazo ya pasó no sirve para cruzar (ya se presentó o ya venció): se usa el siguiente */
   let retPasado = (t, P) => t === "ret" && filasTipo(t).some(f => f.P.per === P.per && !f.D && f.vence && f.vence < hoy);
-  /* retenciones del año anterior que quedaron en el saldo inicial y no se cancelaron con el pago de enero (el de diciembre) */
-  let retAnt = (() => {
-    let rp = (retPeriodos ?? []).find(r => r.anio === anio && r.mes === 1); if (!decl[dcmId("ret", anio, 1)]) return [];
-    return (rp?.aux ?? []).filter(c => /^236[57]/.test(String(c.codigo))).map(c => ({ c: c.codigo, n: c.nombre, v: Math.round((c.saldoInicial || 0) - c.movs.filter(S1).reduce((a, m) => a + m.debito, 0)) })).filter(x => x.v > DCM_TOL);
-  })();
   let ajTipo = t => {
     let F = filasTipo(t), dec = F.filter(f => f.D && f.S && !f.S.faltan && !f.S.error); if (!dec.length || !DCM_AJ[t]) return null;
     let ul = dec[dec.length - 1], prox = F.find(f => !f.D && f.P.per > ul.P.per && !retPasado(t, f.P) && f.S && !f.S.faltan && !f.S.error) ?? null;
@@ -2600,7 +2615,8 @@ function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener
           h("ul", { style: { margin: "2px 0 6px", paddingLeft: 18, fontSize: 14 } }, Object.entries(g.r).map(([k, x]) => h("li", { key: k }, `Renglón ${k} · ${DCM_T[r.t].R[k] ?? ""}: `, h("b", { className: "num" }, `${x > 0 ? "sumar" : "restar"} ${Jr(Math.abs(x))}`)))),
           r.t === "ret" && h("p", { className: "tenue", style: { margin: "2px 0 6px" } }, "Lo declarado de más se resta en el mismo concepto (base y retención), no en el renglón 129."),
           r.t === "ret" && g.salt.length > 0 && h("p", { style: { margin: "2px 0 6px" } }, h("b", null, `Falta cargar la declaración de ${lista(g.salt)}. `), "Su plazo ya pasó, por eso el cruce va en la siguiente. Cargue el PDF: si ahí ya se descontó esta diferencia, no se debe restar otra vez."),
-          r.t === "ret" && r.fi?.dif < 0 && retAnt.length > 0 && h("div", { className: "aviso aviso-adv", role: "note", style: { margin: "2px 0 8px" } }, h("p", null, h("b", null, "Revise antes de restar. "), `En la contabilidad quedaron retenciones de ${anio - 1} que no se cancelaron con el pago de diciembre: ${retAnt.map(x => `${x.c} ${x.n}: ${Jr(x.v)}`).join("; ")}. Si se declararon en enero de ${anio}, no son un pago de más y no se deben descontar.`)),
+          r.t === "ret" && r.fi?.dif < 0 && retAnt.length > 0 && !decl[dcmId("ret", anio, 1)]?.retAnt && h("div", { className: "aviso aviso-adv", role: "note", style: { margin: "2px 0 8px" } }, h("p", null, h("b", null, "Revise antes de restar. "), `En la contabilidad quedaron retenciones de ${anio - 1} que no se cancelaron con el pago de diciembre: ${retAnt.map(x => `${x.c} ${x.n}: ${Jr(x.v)}`).join("; ")}. Si se declararon en enero de ${anio}, no son un pago de más y no se deben descontar.`),
+            !soloLectura && h("button", { type: "button", className: "btn btn-sm", style: { whiteSpace: "nowrap" }, onClick: () => marcarAnt(!0) }, `Sí, se declararon en enero de ${anio}`)),
           g.cargado ? h("span", null, dcmChip("est-ok", `Ajuste cargado en ${g.sig.P.txt}${otroAnio}`), !soloLectura && h("button", { type: "button", className: "btn btn-sm", style: { marginLeft: 8 }, onClick: () => cargarCruce(g, !0) }, "Quitar ajuste"))
             : soloLectura ? null : sinRet ? h("span", { className: "tenue" }, `Para cargarlo, primero cargue el auxiliar de retenciones de ${g.sig.P.txt}${otroAnio}.`)
             : h("button", { type: "button", className: "btn btn-sm btn-primario", onClick: () => cargarCruce(g) }, `Cargar ajuste en la declaración de ${g.sig.P.txt}${otroAnio}`)) });
@@ -2623,6 +2639,7 @@ function DcmSeccion({ ses, config, notificar, soloLectura, mesesBalance, obtener
       h("ol", { style: { margin: 0, paddingLeft: 22, lineHeight: 1.6 } }, acciones.sort((a, b) => ({ err: 0, aviso: 1, ok: 2 })[a.nivel] - ({ err: 0, aviso: 1, ok: 2 })[b.nivel]).map((a, i) => h("li", { key: i, style: { margin: "6px 0" } },
         h("span", { style: { display: "inline-block", width: 9, height: 9, borderRadius: 9, marginRight: 8, background: a.nivel === "err" ? "var(--error, #b42318)" : a.nivel === "ok" ? "var(--ok, #157f3b)" : "var(--aviso, #b7791f)" } }),
         a.txt, a.extra, a.id && h("button", { type: "button", className: "btn btn-sm", style: { marginLeft: 8 }, onClick: () => setSel(a.id) }, "Ver casillas")))),
+    decl[dcmId("ret", anio, 1)]?.retAnt && retAnt.length > 0 && h("p", null, h("b", null, "Retenciones de " + (anio - 1) + " declaradas en enero de " + anio + ": "), `${retAnt.map(x => `${x.c} ${Jr(x.v)}`).join("; ")}. Se suman a lo que debió declararse en enero, por eso no se cuentan como pago de más. `, !soloLectura && h("button", { type: "button", className: "btn btn-sm", onClick: () => marcarAnt(!1) }, "Quitar")),
     h("p", { className: "pie" }, "Las diferencias se cruzan en la próxima declaración: al cargar el ajuste, el borrador de esa declaración (en ICA y ReteICA, IVA o Retención en la fuente) ya trae los valores sumados o restados, para que a diciembre lo declarado sea igual a lo causado."));
   let plegable = (k, t, ...hijos) => h("details", { className: "panel", open: !!dcmUi[k], onToggle: e => { dcmUi[k] = e.target.open; } }, h("summary", { style: { cursor: "pointer", fontWeight: 600, fontSize: 15 } }, t), h("div", { style: { marginTop: 12 } }, ...hijos));
   return h("div", { className: "pantalla" },
