@@ -14131,17 +14131,18 @@ function turCruceTodo(S) {
     libre[j] = !1; P[j].pf = c; porFact.push({ p: P[j], k, d, c, espera: espera[d + "@" + base(k)] ?? null });
   }
   /* 1) un solo pago para varias facturas: mismo soporte de transferencia (o misma tarjeta y voucher), que suman exactamente un pago.
+     Los ceros a la izquierda del soporte no cuentan (086400 = 86400), y un comprobante numérico se busca primero entre las transferencias, no en los QR.
      Si hay varios pagos de ese valor, se deja para el final el que trae el nombre de un cliente con una sola factura por ese valor. */
   let deOtro = p => !p.dat && (S.siigo[p.d]?.clientes ?? []).some(c => c.n === 1 && igual(c.v, p.v) && turTok(c.nom).some(t => turTok(p.desc).includes(t)));
   let G = {};
-  for (const f of F) { if (f.pagos.length) continue; let s = cmN(f.sop).replace(/[^A-Z0-9]/g, ""); if (s.length < 4 || (f.dat && !f.t4)) continue;
+  for (const f of F) { if (f.pagos.length) continue; let s = cmN(f.sop).replace(/[^A-Z0-9]/g, "").replace(/^0+(?=\d+$)/, ""); if (s.length < 4 || (f.dat && !f.t4)) continue;
     let g = (G[(f.dat ? f.t4 : "") + "|" + s] ??= []), u = g[g.length - 1]; u && turSum(u[u.length - 1].f, 1) >= f.f ? u.push(f) : g.push([f]); }
   for (const L of Object.values(G).flat()) {
     if (L.length < 2) continue;
     let tot = L.reduce((x, f) => x + f.v, 0), ds = [...new Set(L.flatMap(f => [f.f, ...lado(f), ...(f.dat ? [] : finde(f))]))];
     let C = ds.flatMap(d => deDia(d, p => p.dat === L[0].dat && igual(p.v, tot) && (!p.dat || p.t4 === L[0].t4)));
     if (!C.length) continue;
-    let peso = i => (L.some(f => f.f === P[i].d) ? 0 : 2) + (deOtro(P[i]) ? 1 : 0);
+    let peso = i => (L.some(f => f.f === P[i].d) ? 0 : 4) + (/^\d+$/.test(cmN(L[0].sop)) && /^PAGO QR/i.test(P[i].desc ?? "") ? 2 : 0) + (deOtro(P[i]) ? 1 : 0);
     repartir([C.sort((a, b) => peso(a) - peso(b) || a - b)[0]], L, {});
   }
   paso((f, p) => f.dat && p.dat && f.t4 && p.t4 === f.t4, hoy);
