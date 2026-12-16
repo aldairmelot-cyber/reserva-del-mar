@@ -3689,7 +3689,8 @@ async function cmCargarMes(store, mes) {
 var cmH = Ve.createElement;
 var cmMesEtq = m => m ? w2(Number(m.slice(5))) + " " + m.slice(0, 4) : "";
 var cmFd = f => f ? f.slice(0, 10).split("-").reverse().join("/") : "";
-var cmFh = f => f ? cmFd(f) + (f.length > 10 ? " " + f.slice(11, 16) : "") : "";
+/* las horas que guarda la app vienen en UTC (terminan en Z): se muestran en hora de Colombia. Las de los reportes ya vienen en hora local */
+var cmFh = f => /T.*Z$/.test(f ?? "") ? cmFh(new Date(Date.parse(f) - 5 * 36e5).toISOString().slice(0, 19)) : f ? cmFd(f) + (f.length > 10 ? " " + f.slice(11, 16) : "") : "";
 var cmMon = v => v == null ? "—" : (v < 0 ? "−$ " : "$ ") + pe(Math.abs(v), "0");
 var CM_TIPOS = {
   otracta: ["Ventas con dat\xE1fono abonadas a otra cuenta", "El Plink dice que el dinero se consign\xF3 en otra cuenta, no en la de manillas. No se suman al recaudo: confirme si se facturaron y d\xF3nde qued\xF3 el dinero."],
@@ -14440,6 +14441,12 @@ function turTipoVenta(f, S) {
   if (/BBQ/.test(c)) return { t: "Alquiler BBQ" };
   if (/REPOSICI/.test(c)) return { t: "Reposición de manilla" };
   if (/BRAZALETE|MANILLA/.test(c)) { let q = n || (f.v && f.v % 60400 === 0 ? f.v / 60400 : null); return { t: "Manilla azul" + (q ? ` ×${q}` : "") }; }
+  /* la auditoría trae solo el número de la manilla (recepción lo escribe así al cambiar una dañada o perdida): una manilla, con su pago, es
+     una reposición. Sin pago o por otro valor, se pregunta (confirmado por el usuario, 16-dic-2026) */
+  if (/^\d{4,6}$/.test(c) && f.pagos?.length) {
+    let uni = (S.aud?.[f.f]?.facs ?? []).map(x => +(cmN(x.conc || "").match(/BRAZALETE AZUL (\d{4,6})$/)?.[1] ?? 0)).find(Boolean) ?? 60400;
+    if (Math.abs(f.v - uni) < 1) return { t: "Reposición de manilla" };
+  }
   return null;
 }
 var turNumFac = f => { let m = String(f).match(/^([A-Z]+)(\d+)$/i); return m ? [m[1].toUpperCase(), +m[2]] : null; };
