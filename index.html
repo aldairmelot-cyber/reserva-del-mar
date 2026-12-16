@@ -3412,19 +3412,23 @@ function cmParseBanco(filas, nombre) {
   /* formato 1: consulta de movimientos (FECHA | DESCRIPCION | SUCURSAL/CANAL | REFERENCIA 1 | REFERENCIA 2 | DOCUMENTO | VALOR) */
   let hdr = filas.find(r => { let t = cmN(txt(r)); return /^FECHA /.test(t) && /DESCRIPCION/.test(t) && /VALOR/.test(t) && /REFERENCIA/.test(t); });
   if (hdr) {
-    let cols = hdr.it.map(t => ({ k: cmN(t.s), x: t.x })), xv = cols.find(c => c.k === "VALOR")?.x ?? 1e9, ult = null;
+    let cols = hdr.it.map(t => ({ k: cmN(t.s), x: t.x })), xv = cols.find(c => c.k === "VALOR")?.x ?? 1e9, ult = null, pend = null;
+    let esValor = t => /^-?\$?[\d,]+\.\d{2}$/.test(t.s) && t.x + t.w >= xv - 2;
+    let lim = x => x.replace(/\bnull\b/gi, "").replace(/\s+/g, " ").trim();
     let key = k => /^DESCRIPCION/.test(k) ? 1 : /^SUCURSAL/.test(k) ? 2 : k === "REFERENCIA 1" ? 3 : k === "REFERENCIA 2" ? 4 : /^DOCUMENTO/.test(k) ? 5 : /^VALOR/.test(k) ? 6 : 0;
     for (const r of filas) {
       if (r === hdr) continue;
       let f = r.it[0].s.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+      /* movimiento cuya descripción ocupa dos líneas y el valor quedó en la segunda: antes se perdía el movimiento */
+      if (!f && pend) { let v = r.it.find(esValor); if (v) { r.it.filter(t => t !== v).forEach(t => pend.c[1] = (pend.c[1] + " " + t.s).trim()); pend.c[6] = v.s; ult = [pend.f, lim(pend.c[1]), lim(pend.c[2]), lim(pend.c[3]), lim(pend.c[4]), lim(pend.c[5]), cmNum(v.s)]; movs.push(ult); pend = null; continue; } }
+      if (f) pend = null;
       if (!f) { if (ult && r.it.length === 1 && /^[\w-]{1,20}$/.test(r.it[0].s) && !/^P[AÁ]GINA/i.test(r.it[0].s)) ult[4] = (ult[4] + " " + r.it[0].s).trim(); continue; }
       let c = ["", "", "", "", "", "", ""];
       for (const t of r.it.slice(1)) {
-        let k = /^-?\$?[\d,]+\.\d{2}$/.test(t.s) && t.x + t.w >= xv - 2 ? 6 : key((cols.filter(q => t.x >= q.x - 2).pop() ?? cols[0]).k);
+        let k = esValor(t) ? 6 : key((cols.filter(q => t.x >= q.x - 2).pop() ?? cols[0]).k);
         k && (c[k] = (c[k] ? c[k] + " " : "") + t.s);
       }
-      if (!c[6]) continue;
-      let lim = x => x.replace(/\bnull\b/gi, "").replace(/\s+/g, " ").trim();
+      if (!c[6]) { pend = { f: `${f[1]}-${f[2]}-${f[3]}`, c }; continue; }
       ult = [`${f[1]}-${f[2]}-${f[3]}`, lim(c[1]), lim(c[2]), lim(c[3]), lim(c[4]), lim(c[5]), cmNum(c[6])];
       movs.push(ult);
     }
@@ -14325,7 +14329,7 @@ function turCruceTodo(S) {
     for (const J of O) { if (J.some(j => !libre[j])) continue; let tot = J.reduce((x, j) => x + P[j].v, 0), par = null;
       let Q = L.filter(f => !f.pagos.length && f.apto);
       for (let a = 0; a < Q.length && !par; a++) for (let b = a + 1; b < Q.length; b++) if (Q[a].apto === Q[b].apto && igual(Q[a].v + Q[b].v, tot)) { par = [Q[a], Q[b]]; break; }
-      par && repartir(J, par, {}); }
+      par && repartir(J, par, { mismoApto: !0 }); }
   }
   /* 4) transferencias por valor: primero los soportes de QR (terminan en EC) con los pagos QR */
   paso((f, p) => !f.dat && !p.dat && /[A-Z0-9]EC$/.test(cmN(f.sop)) && /^PAGO QR/i.test(p.desc), hoy);
@@ -14347,6 +14351,29 @@ function turCruceTodo(S) {
   }
   /* facturas sin los dígitos de la tarjeta: cualquier pago con tarjeta de ese valor que haya quedado libre */
   paso((f, p) => f.dat && p.dat && !f.t4, hoy);
+  /* 7) una transferencia que pagó dos a cuatro facturas del mismo apartamento (del día, del anterior o del siguiente) aunque no tengan
+     el mismo soporte en la auditoría */
+  for (const d of dias) for (const j of deDia(d, p => !p.dat && !p.v0)) {
+    if (!libre[j]) continue;
+    let Q = [turSum(d, -1), d, turSum(d, 1)].flatMap(x => FD[x] ?? []).filter(f => !f.pagos.length && !f.dat && f.apto && f.v < P[j].v), par = null;
+    let porApto = {}; Q.forEach(f => (porApto[cmN(f.apto)] ??= []).push(f));
+    for (const L of Object.values(porApto)) {
+      if (L.length < 2 || L.length > 8) continue;
+      for (let n = 2; n <= Math.min(4, L.length) && !par; n++) {
+        let rec = (ini, sel, tot) => { if (par) return; if (sel.length === n) { igual(tot, P[j].v) && (par = sel); return; } for (let a = ini; a < L.length; a++) tot + L[a].v <= P[j].v + 0.5 && rec(a + 1, [...sel, L[a]], tot + L[a].v); };
+        rec(0, [], 0);
+      }
+      if (par) break;
+    }
+    par && repartir([j], par, { mismoApto: !0 });
+  }
+  /* 8) quedó registrada con otro medio (tarjeta en vez de transferencia, o al revés): si ese día hay un solo pago libre de ese valor
+     y ninguna otra factura sin pago por ese valor, es ese */
+  for (const f of F) {
+    if (f.pagos.length) continue;
+    let J = deDia(f.f, p => igual(p.v, f.v)), rivales = (FD[f.f] ?? []).filter(g => g !== f && !g.pagos.length && igual(g.v, f.v));
+    J.length === 1 && !rivales.length && P[J[0]].dat !== f.dat && casar(f, J, { otroMedio: !0 });
+  }
   F.forEach(f => { f.tv = turTipoVenta(f, S)?.t ?? null; });
   /* posibles pagos de las facturas que quedaron sin pago (tarjeta mal escrita, otro medio): mismo valor, sin factura; no se asignan solos */
   for (const f of F) if (!f.pagos.length) {
@@ -14477,6 +14504,11 @@ function turNovs(R) {
     let que = dat ? `${base} con la tarjeta terminada en ${c.t4 || "(sin número)"}${c.sop ? ` y voucher ${c.sop}` : ""}, pero en Plink no hay ningún pago con esa tarjeta por ese valor (ni ese día, ni el anterior, ni el siguiente).`
       : `${base}${c.sop ? ` con soporte ${c.sop}` : ""}, pero en la cuenta de manillas no quedó ningún pago de ese valor sin asignar (ni sumando dos o tres pagos del día).`;
     let hasta = turHasta(c.f), largo = !dat && hasta > turSum(c.f, 1), espera = largo && (!R.S.banco[hasta] || R.S.banco[hasta].parcial);
+    /* antes de decir que no hay pago: ¿se subió completo el banco de esos días? ¿el pago de ese valor lo tomó otra factura? */
+    let faltaBanco = dat ? [] : [c.f, turSum(c.f, 1)].filter(d => !R.S.banco[d] || R.S.banco[d].parcial);
+    let tomado = dat ? null : (turCruceTodo(R.S).F.find(g => g !== c && g.fac !== c.fac && g.pagos.some(p => !p.dat && Math.abs(p.v - c.v) < 1 && (p.d === c.f || p.d === turSum(c.f, 1) || p.d === turSum(c.f, -1)))) ?? null);
+    if (faltaBanco.length) que = `${base}${c.sop ? ` con soporte ${c.sop}` : ""}, y todavía no se puede saber si el pago entró: el movimiento del banco del ${faltaBanco.map(turFl).join(" y del ")} ${faltaBanco.length > 1 ? "no están subidos completos" : "no está subido completo"} (falta o se consultó antes de terminar el día).`;
+    if (tomado) que += ` Ojo: hay una transferencia de ese mismo valor (${turP(c.v)}), pero se cruzó con la factura ${tomado.fac} del apartamento ${tomado.apto}. Si el comprobante del huésped es de esa transferencia, pulse «Elegir el pago» en esta factura y márquela; la ${tomado.fac} queda buscando su propio pago.`;
     if (espera) que += ` Por el fin de semana o festivo el banco puede registrarlo hasta el ${turFl(hasta)}: suba el movimiento completo de ese día antes de resolverla.`;
     else if (largo) que += ` Por el fin de semana o festivo se buscó hasta el ${turFl(hasta)}.`;
     let pasos = dat ? [
@@ -14490,6 +14522,7 @@ function turNovs(R) {
       "Si el pago aparece otro día, escriba la fecha; si todavía no ha llegado, cóbrele hoy y anote cómo pagó."
     ];
     if (c.sug?.length) pasos.unshift(`Hay ${c.sug.length === 1 ? "un pago" : "pagos"} de ese mismo valor sin factura. Compare con el voucher o el comprobante y, si corresponde, pulse «Es este pago».`);
+    if (faltaBanco.length) pasos.unshift(`Descargue de Bancolombia el movimiento de la cuenta de manillas que cubra completo el ${faltaBanco.map(turFl).join(" y el ")} (consultado al día siguiente o después) y súbalo en «Subir reportes». Si la transferencia está, se cruza sola.`);
     pasos.push("Si pagó con otra tarjeta, con varios pagos o por un valor mayor, pulse «Elegir el pago» y márquelo.");
     N.push({ k: c.k, tipo: "Facturado sin pago", que, pasos, v: c.v, fact: c });
   }
@@ -14871,9 +14904,9 @@ function TurPantalla({ ses, notificar }) {
         h("tbody", null, R.A.F.map(f => h("tr", { key: f.fac }, h("td", null, f.fac),
           h("td", null, (() => { let tv = turTipoVenta(f, S), sel = h("select", { value: S.dia[D]?.tipos?.[f.fac] ?? "", disabled: !puede || cerrado, onChange: e => confirmarTipo(f.fac, e.target.value) }, h("option", { value: "" }, tv ? "Cambiar…" : "Confirmar qué se vendió…"), TUR_TIPOS_VENTA.map(t => h("option", { key: t, value: t }, t)));
             return tv ? h("span", null, tv.t, tv.conf && h("span", { className: "tenue" }, " (confirmado)"), puede && !cerrado && !f.extra && h("details", { style: { display: "inline-block", marginLeft: 6 } }, h("summary", { className: "tenue", style: { cursor: "pointer", fontSize: 12 } }, "corregir"), sel)) : h("span", null, h("span", { className: "est est-atencion" }, "Sin identificar"), " ", sel); })()), h("td", null, f.h), h("td", null, f.apto), h("td", null, f.rec),
-          h("td", null, f.medio.replace(/Datafono - /i, "") + (f.t4 ? ` ··${f.t4}` : ""), f.pagos.some(p => p.mal) && h("span", { className: "est est-atencion", style: { marginLeft: 6 } }, "tarjeta mal escrita")), h("td", num, turP(f.v)),
+          h("td", null, f.medio.replace(/Datafono - /i, "") + (f.t4 ? ` ··${f.t4}` : ""), f.pagos.some(p => p.mal) && h("span", { className: "est est-atencion", style: { marginLeft: 6 } }, "tarjeta mal escrita"), f.pagos.some(p => p.otroMedio) && h("span", { className: "est est-atencion", style: { marginLeft: 6 } }, f.dat ? "se pagó por transferencia" : "se pagó con tarjeta")), h("td", num, turP(f.v)),
           h("td", null, f.pagos.length ? f.pagos.map(p => p.medio + (p.d !== f.f ? ` (${p.d.slice(8)}/${p.d.slice(5, 7)})` : "")).join(" + ") : h("span", { className: "est est-alerta" }, "Sin pago")),
-          h("td", { className: "tenue" }, f.pagos.map(p => `${p.det} ${turP(p.v)}` + (p.de ? ` (${p.con.length ? `parte de un pago de ${turP(p.de)}, junto con ${p.con.join(", ")}` : "pago completo"}${p.mano ? "; asignado a mano" : "; mismo soporte"})` : "")).join(" · ")))))))),
+          h("td", { className: "tenue" }, f.pagos.map(p => `${p.det} ${turP(p.v)}` + (p.de ? ` (${p.con.length ? `parte de un pago de ${turP(p.de)}, junto con ${p.con.join(", ")}` : "pago completo"}${p.mano ? "; asignado a mano" : p.mismoApto ? "; mismo apartamento" : "; mismo soporte"})` : "")).join(" · ")))))))),
     !R.A && R.C.length > 0 && h("details", { className: "panel" },
       h("summary", { style: { cursor: "pointer", fontWeight: 700 } }, `Cruce cliente por cliente (${R.C.length - R.sinPago.length} de ${R.C.length} con su pago)`),
       h("p", { className: "tenue", style: { fontSize: 12.5 } }, "Cada factura se empareja con un pago del mismo valor; si la transferencia trae el nombre del cliente, se usa primero."),
