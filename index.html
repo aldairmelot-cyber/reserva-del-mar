@@ -1895,11 +1895,26 @@ function ppDoc(M, base, config) {
 /* ===================== EJECUCIÓN DEL PRESUPUESTO 2026: informe para la Asamblea ===================== */
 /* Compara lo ejecutado de enero al último mes cargado con el presupuesto de esos mismos meses (anual ÷ 12 × meses)
    y proyecta el cierre a diciembre (lo ejecutado llevado a 12 meses; las manillas con la proyección del presupuesto 2027). */
+var EJ_ORT = [[/\b(MTTOS?|MMTO|MTO)\b\.?/gi, "MANTENIMIENTO"], [/\bMANT\b\.?/gi, "MANTENIMIENTO"], [/\bGTS\b\.?/gi, "GASTOS"], [/\bIMPTO\b\.?/gi, "IMPUESTO"], [/\bEQ\b\.?\s*\(/gi, "EQUIPOS ("], [/\(\s+/g, "("], [/\bEQ\b\.?/gi, "EQUIPOS DE"], [/\bEJER\b\.?/gi, "DE EJERCICIOS"], [/\bADMON ADM, OPE, ASIST Y JEFE MANTENIMIENTO/gi, "DE ADMINISTRACIÓN (ADMINISTRADOR, OPERATIVO, ASISTENTE Y JEFE DE MANTENIMIENTO)"], [/\bADMON\b\.?/gi, "ADMINISTRACIÓN"], [/\bEXPESAS\b/gi, "EXPENSAS"], [/\bSTAF\b/gi, "PERSONAL"], [/\bMANTENIMIENTO (PREVENTIVOS|LIMPIEZA)\b/gi, (m, x) => /^P/i.test(x) ? "MANTENIMIENTO PREVENTIVO" : "MANTENIMIENTO Y LIMPIEZA"],
+  ...["INSTALACIÓN", "ADECUACIÓN", "ENERGÍA", "ELÉCTRICA", "ELÉCTRICAS", "DEPRECIACIÓN", "SUBESTACIÓN", "RECEPCIÓN", "SANCIÓN", "REVISORÍA", "JURÍDICA", "PAPELERÍA", "CAFETERÍA", "TAPICERÍA", "CARPINTERÍA", "TELEFONÍA", "MÉDICA", "ELECTRÓNICO", "REPOSICIÓN", "CONCESIÓN", "ÁREA", "ÁREAS", "INTERÉS", "COMPUTACIÓN", "COMUNICACIÓN", "CITOFONÍA", "SEÑALIZACIÓN", "ADMINISTRACIÓN", "OPERACIÓN", "TÉCNICA", "ASESORÍA", "SALÓN", "JARDINERÍA", "PÓLIZA"].map(x => [new RegExp("(?<![\\wÁÉÍÓÚÑáéíóúñ])" + x.normalize("NFD").replace(/([NnAEIOUaeiou])[\u0300\u0301\u0308]|[\u0300-\u036f]/g, (m, c) => c || "").replace("SENALIZACION", "SE[ÑN]ALIZACION") + "(?![\\wÁÉÍÓÚÑáéíóúñ])", "gi"), x])];
 function ejNom(n) {
   let t = String(n || "").replace(/^ITEM\s*-?\s*[\d.,]*\s*-?\s*/i, "").replace(/\(\s*\d+\s*\)/g, "").replace(/\s+/g, " ").trim();
+  for (const [a, b] of EJ_ORT) t = t.replace(a, b);
   if (t.length > 62) t = t.split(/\s*[("]|, EL /i)[0];
   if (t.length > 62) t = t.slice(0, 62).replace(/\s+\S*$/, "") + "…";
-  return ppxCap(t).replace(/\biva\b/gi, "IVA").replace(/\bbbq\b/gi, "BBQ").replace(/\bspa\b/gi, "SPA").replace(/\bsiso\b/gi, "SISO");
+  return ppxCap(t).replace(/\biva\b/gi, "IVA").replace(/\bbbq\b/gi, "BBQ").replace(/\bspa\b/gi, "SPA").replace(/\bsiso\b/gi, "SISO").replace(/\bbancolombia\b/gi, "Bancolombia");
+}
+/* análisis técnico de una variación cuando la administración no ha registrado explicación */
+function ejAnalisis(d, R) {
+  let l = d.l, v = d.v, ing = l.tipo === "ingreso", $ = x => ppP(Math.abs(x)).replace("$ ", "$"), N = R.mesesCargados.filter(m => m <= R.mes), mes = m => Be[m - 1].toLowerCase();
+  if (l.pareja) { let q = R.items.find(x => x.codigo === l.pareja); if (q) { let w = q.acum, neta = d.dif + w.ejec - w.ppto, [a, b] = Math.abs(v.ppto) > Math.abs(w.ppto) ? [l, q] : [q, l]; return `La asignación presupuestal está en «${ejNom(a.nombre)}» y el registro contable se efectuó en «${ejNom(b.nombre)}». La variación neta conjunta es ${neta < 0 ? "inferior" : "superior"} en ${$(neta)}.`; } }
+  if (Math.abs(v.ppto) < .5) return `${ing ? "Ingreso" : "Gasto"} sin asignación en el presupuesto aprobado.`;
+  if (Math.abs(v.ejec) < .5) return `Sin ${ing ? "ingresos registrados" : "ejecución"} en el período, frente a una asignación de ${$(v.ppto)}.`;
+  let D = N.map(m => [m, l.porMes[m - 1].ejec - l.porMes[m - 1].ppto]).filter(x => Math.sign(x[1]) === Math.sign(d.dif) && Math.abs(x[1]) >= 1).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  let t = `${ing ? "Ingresos" : "Ejecución"} de ${$(v.ejec)} frente a ${$(v.ppto)} presupuestados.`;
+  if (D.length) t += D[0][1] / d.dif >= .6 ? ` La variación se concentra en ${mes(D[0][0])} (${$(D[0][1])}).` : ` Las mayores variaciones corresponden a ${D.slice(0, 2).map(x => `${mes(x[0])} (${$(x[1])})`).join(" y ")}.`;
+  let C = ing ? [] : N.filter(m => l.porMes[m - 1].ejec < -1);
+  return t + (C.length ? ` Incluye reversiones o reclasificaciones contables en ${C.map(m => `${mes(m)} (${$(l.porMes[m - 1].ejec)})`).join(", ")}.` : "");
 }
 /* Mismo formato del PDF del presupuesto 2027: hoja vertical, secciones numeradas en panel, texto corto antes de cada tabla.
    Resultado = ingresos − gastos (igual al estado de resultados); la cuota del fondo se informa, no se resta. */
@@ -1915,8 +1930,8 @@ function ejDoc(base, config, X = {}) {
   let S = arr => ["p26", "pp", "e", "pm", "em1", "pr"].reduce((o, k) => (o[k] = arr.reduce((a, x) => a + (x[k] || 0), 0), o), {}), menos = (a, b) => Object.fromEntries(Object.keys(a).map(k => [k, a[k] - b[k]]));
   let ING = L.filter(x => x.c[0] === "4"), GAS = L.filter(x => x.c[0] === "5"), by = (...c) => L.filter(x => c.includes(x.c));
   let cuo = S(by(PP_CUOTAS)), FO = S(by(PP_FONDO)), des = S(by(PP_DESC)), man = S(by(PP_MAN)), exp = S(ING.filter(x => x.c.startsWith("4220"))), otr = S(ING.filter(x => ![PP_CUOTAS, PP_FONDO, PP_MAN, PP_DESC].includes(x.c) && !x.c.startsWith("4220")));
-  let TI = S(ING), TG = S(GAS), RES = menos(TI, TG), $ = ppP, pc = (e, p) => Math.abs(p) >= 1 && e / p >= 0 && e / p < 50 ? ppPct(e / p, 1) : "—";
-  let yJ = a => a.length > 1 ? a.slice(0, -1).join(", ") + " y " + a[a.length - 1] : a.join(""), exc = v => v < 0 ? "déficit" : "excedente";
+  let TI = S(ING), TG = S(GAS), RES = menos(TI, TG), $ = v => ppP(v).replace("$ ", "$"), pc = (e, p) => Math.abs(p) >= 1 && e / p >= 0 && e / p < 50 ? ppPct(e / p, 1) : "—";
+  let yJ = a => a.length > 1 ? a.slice(0, -1).join(", ") + (/^h?i(?!e)/i.test(a[a.length - 1]) ? " e " : " y ") + a[a.length - 1] : a.join(""), exc = v => v < 0 ? "déficit" : "excedente";
   let grupoN = g => ejNom(base.grupos?.[g] ?? g), grs = arr => [...new Set(arr.map(x => x.c.slice(0, 4)))].sort();
   let gr = (t, n) => ({ estilo: "grupo", celdas: [or(t, { bold: !0 }), ...pl(n)] });
   /* presupuesto, ejecutado, diferencia y % */
@@ -1925,11 +1940,13 @@ function ejDoc(base, config, X = {}) {
   let c5 = [col("RUBRO", 34, "left"), col(`PRESUPUESTO\nAÑO ${A}`, 15), col(`PRESUPUESTO\n${PER}`, 15), col(`EJECUTADO\n${PER}`, 14), col("DIFERENCIA", 14), col("%\nEJEC.", 8)];
   let RX = X.R, um = X.umbral ?? Ii, difs = RX ? Zp(RX, "acum", um).filter(d => d.l.codigo !== PP_FONDO) : [], conDif = new Set(difs.map(d => d.l.codigo)), ast = x => conDif.has(x.c) ? " (*)" : "", am = x => conDif.has(x.c) ? { fondo: "ambar", bold: !0 } : null;
   let fR = x => { let f = f4(x.nom + ast(x) + (x.p26 ? "" : " · sin presupuesto"), x.pp, x.e, "detalle", x.p26), a = am(x); return a ? { ...f, celdas: [or(x.nom + ast(x) + (x.p26 ? "" : " · sin presupuesto"), a), er(x.p26, a), er(x.pp, a), er(x.e, a), er(x.e - x.pp, a), or(pc(x.e, x.pp), a)] } : f; };
-  let secc = [], n = 0, N = t => `${++n}. ${t}`;
+  let secc = [], n = 0, N = t => `${++n}. ${t}`, mi = t => /^[A-ZÁÉÍÓÚ]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1), infS = d => d < 0 ? "inferior" : "superior";
+  /* causas de una variación: las que van en el mismo sentido y las que la compensan */
+  let causas = (d, A0, mas, menosT, comp) => { let Q = A0.filter(x => Math.abs(x[1]) >= 1e6).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])), m = Q.filter(x => Math.sign(x[1]) === Math.sign(d)).slice(0, 3), c = Q.filter(x => Math.sign(x[1]) !== Math.sign(d)).slice(0, 3), f = a => yJ(a.map(x => `${x[0]} (${$(Math.abs(x[1]))})`)); return !m.length ? "" : ` La variación obedece principalmente a ${d < 0 ? menosT : mas} ${f(m)}${c.length ? `, ${comp(d)} ${f(c)}` : ""}.`; };
 
   /* resumen */
   let dG = TG.e - TG.pp, dI = TI.e - TI.pp, dM = man.e - man.pp;
-  let sob = GAS.map(x => ({ ...x, d: x.e - x.pp })).filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 3), aho = GAS.map(x => ({ ...x, d: x.pp - x.e })).filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 3), lst = a => yJ(a.map(x => `${x.nom.toLowerCase()} (${$(x.d)})`));
+  let sob = GAS.map(x => ({ ...x, d: x.e - x.pp })).filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 3), aho = GAS.map(x => ({ ...x, d: x.pp - x.e })).filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 3), lst = a => yJ(a.map(x => `${mi(x.nom)} (${$(x.d)})`));
   let cierre = (alc, p, e) => hayF ? ejFondoFilas(RX, X.fondo, alc).filas.map(f => f[3] === "grupo" ? gr(f[0].toUpperCase(), 4) : f4(f[0], f[1], f[2], eF[f[3]])) : [f4("EXCEDENTE DEL EJERCICIO (ingresos − gastos)", p, e, "totalDoble")];
   let resumen = (k, e) => [gr("INGRESOS", 4),
     f4("Cuotas de administración", cuo[k], cuo[e]), f4("Menos: descuento por pronto pago", des[k], des[e]), f4("Cuota del fondo de imprevistos", FO[k], FO[e]),
@@ -1939,58 +1956,58 @@ function ejDoc(base, config, X = {}) {
   /* excedente, traslados al fondo por concepto y resultado después de traslados */
   let eF = { total: "totalDoble", sub: "subtotal", det: "detalle" }, hayF = !!(RX && X.fondo?.M), FA = hayF ? ejFondoFilas(RX, X.fondo, "acum") : null;
   let er0 = X.er, cuadra = er0 && Math.abs(er0.ing - er0.gas - RES.e) < 2;
-  secc.push(sec("ej_res", "Resumen", N("RESUMEN DE LA EJECUCIÓN"), "Lo presupuestado frente a lo ejecutado", [
-    P(`Este informe compara lo ejecutado de ${per} de ${A} con el presupuesto aprobado para ${uM > 1 ? "esos mismos meses (una doceava parte del presupuesto anual por cada mes)" : "ese mes"}.`),
+  secc.push(sec("ej_res", "Resumen", N("RESUMEN DE LA EJECUCIÓN"), "Comparativo entre el presupuesto aprobado y su ejecución", [
+    P(`El presente informe expone la ejecución del presupuesto de ingresos y gastos de la vigencia ${A}, con corte al ${dia} de ${ult}. La ejecución se compara con el presupuesto aprobado para el mismo período, calculado a razón de una doceava parte del valor anual por cada mes.`),
     K(`Ingresos ${$(TI.e)} (${pc(TI.e, TI.pp)}) · Gastos ${$(TG.e)} (${pc(TG.e, TG.pp)}) · ${ppxCap(exc(RES.e))} ${$(Math.abs(RES.e))}.`),
     T(c4("CONCEPTO", PER), resumen("pp", "e")),
-    P(`En ingresos, una diferencia positiva significa que entró más de lo presupuestado; en gastos, que se gastó más.${hayF ? "" : ` Los ingresos incluyen ${$(FO.e)} de la cuota del fondo de imprevistos, que no es un gasto: es un recurso con destinación específica (Ley 675 de 2001, art. 35).`}`),
-    ...(hayF ? [K(ejFondoTxt(FA, "acum").split(". El presupuesto aprobado")[0].replace(/\.$/, "") + "."), P("El presupuesto aprobado" + ejFondoTxt(FA, "acum").split("El presupuesto aprobado")[1])] : []),
-    ...(er0 ? [H("Cuadre con el estado de resultados"),
+    P("La diferencia corresponde al valor ejecutado menos el valor presupuestado. Las cifras entre paréntesis son negativas."),
+    H("Análisis del resultado"),
+    P(`Ingresos. Ascendieron a ${$(TI.e)}, equivalentes al ${pc(TI.e, TI.pp)} del presupuesto del período; son ${infS(dI)}es en ${$(Math.abs(dI))} a lo presupuestado.` + causas(dI, [["cuotas de administración", cuo.e - cuo.pp], ["control de acceso (manillas)", dM], ["concesiones y explotación de bienes comunes", exp.e - exp.pp], ["otros ingresos", otr.e - otr.pp]], "los mayores ingresos por", "los menores ingresos por", d => d < 0 ? "compensados parcialmente con los mayores valores en" : "contrarrestados parcialmente por los menores valores en")),
+    P(`Gastos. Ascendieron a ${$(TG.e)}, equivalentes al ${pc(TG.e, TG.pp)} del presupuesto del período; son ${infS(dG)}es en ${$(Math.abs(dG))} a lo presupuestado.${aho.length ? ` Las menores ejecuciones más representativas corresponden a ${lst(aho)}.` : ""}${sob.length ? ` Los rubros con mayor sobreejecución son ${lst(sob)}.` : ""}`),
+    P(`Resultado del ejercicio. La diferencia entre ingresos y gastos arroja un ${exc(RES.e)} de ${$(Math.abs(RES.e))}, frente a un ${exc(RES.pp)} presupuestado de ${$(Math.abs(RES.pp))}.`),
+    ...(hayF ? [P(`Traslados al fondo de imprevistos. Los recursos del período con destino al fondo ascienden a ${$(FA.traslados)}: ${$(FO.e)} de la cuota del 1 % (Ley 675 de 2001, art. 35) y ${$(FA.traslados - FO.e)} de intereses de mora, sanciones y rendimientos (reglamento, art. 79). El presupuesto aprobado previó únicamente la cuota del 1 %; los demás conceptos se incluyeron como fuente de financiación de los gastos.`),
+      K(FA.final < -.5 ? `Resultado después de traslados: déficit de ${$(-FA.final)}. ${RES.e > 0 ? "El excedente del ejercicio no es suficiente para cubrir la totalidad de los traslados al fondo, por lo que" : "En consecuencia,"} no existe remanente disponible para reinversión con cargo a la vigencia ${A}.` : `Resultado después de traslados: remanente de ${$(FA.final)}, cuya destinación corresponde a la Asamblea General (reglamento, arts. 38 y 79).`)] : []),
+    ...(er0 ? [H("Conciliación con el estado de resultados"),
       T([col("CONCEPTO", 40, "left"), col("EJECUCIÓN DEL\nPRESUPUESTO", 20), col("ESTADO DE\nRESULTADOS", 20), col("DIFERENCIA", 20)], [["Ingresos", TI.e, er0.ing], ["Gastos (incluye impuesto de renta y otros gastos)", TG.e, er0.gas], ["Excedente del ejercicio", RES.e, er0.ing - er0.gas]].map((f, i) => ({ estilo: i === 2 ? "totalDoble" : "detalle", celdas: [or(f[0], { bold: i === 2 }), ...[f[1], f[2], Math.abs(f[1] - f[2]) < 2 ? 0 : f[1] - f[2]].map(v => er(v, { bold: i === 2 }))] }))),
-      ...(cuadra ? [] : [K("El presupuesto y el estado de resultados no coinciden: uno de los dos se cargó antes de los últimos registros contables. Deben cargarse de nuevo con el mismo corte.")])] : []),
-    H("Lo más importante"),
-    V(`Ingresos: ${dI < 0 ? "faltaron" : "entraron de más"} ${$(Math.abs(dI))} frente a lo presupuestado. Las manillas dejaron ${$(man.e)} de ${$(man.pp)} previstos (${pc(man.e, man.pp)}): ${dM < 0 ? "faltaron" : "entraron de más"} ${$(Math.abs(dM))}.`),
-    V(`Gastos: se gastaron ${$(Math.abs(dG))} ${dG > 0 ? "más" : "menos"} de lo presupuestado.`),
-    ...(sob.length ? [V(`Rubros que más superan su presupuesto: ${lst(sob)}.`)] : []), ...(aho.length ? [V(`Rubros con mayor ahorro: ${lst(aho)}.`)] : []),
-    V(`Proyección: si los meses que faltan se comportan como el promedio del año, ${A} cerraría con un ${exc(RES.pr)} de ${$(Math.abs(RES.pr))}.`)]));
+      ...(cuadra ? [] : [K("La ejecución presupuestal y el estado de resultados presentan una diferencia pendiente de conciliar, originada en la fecha de corte de la información de cada reporte.")])] : [])]));
 
   /* ejecución del mes */
-  if (X.completo) secc.push(sec("ej_unmes", `Mes de ${ult}`, N(`EJECUCIÓN DE ${Be[uM - 1].toUpperCase()}`), `Solo el mes de ${ult}`, [
-    K(`En ${ult} entraron ${$(TI.em1)} y se gastaron ${$(TG.em1)}: el mes dejó un ${exc(RES.em1)} de ${$(Math.abs(RES.em1))}.`), T(c4("CONCEPTO", meses3(uM)), resumen("pm", "em1"))]));
+  if (X.completo) secc.push(sec("ej_unmes", `Mes de ${ult}`, N(`EJECUCIÓN DE ${Be[uM - 1].toUpperCase()}`), `Ejecución individual del mes de ${ult} de ${A}`, [
+    P(`En ${ult} los ingresos ascendieron a ${$(TI.em1)} (${pc(TI.em1, TI.pm)} del presupuesto del mes) y los gastos a ${$(TG.em1)} (${pc(TG.em1, TG.pm)}), con un ${exc(RES.em1)} mensual de ${$(Math.abs(RES.em1))}.`), T(c4("CONCEPTO", meses3(uM)), resumen("pm", "em1"))]));
 
   /* ingresos y gastos por rubro */
   let det = (arr, tot, t) => { let F = []; for (const g of grs(arr)) { let Q = arr.filter(x => x.c.startsWith(g)), s = S(Q); F.push(gr(grupoN(g), 5)); Q.forEach(x => F.push(fR(x))); Q.length > 1 && F.push(f4("Total " + grupoN(g).toLowerCase(), s.pp, s.e, "subtotal", s.p26)); } F.push(f4(t, tot.pp, tot.e, "totalDoble", tot.p26)); return F; };
-  let nota = conDif.size ? ` Los rubros resaltados (*) se apartan del presupuesto en más de ${$(um.pesos)} y del ${ppPct(um.pct, 0)}, o se registraron en otra cuenta; su explicación está en la sección de diferencias.` : "";
-  secc.push(sec("ej_ing", "Ingresos", N("INGRESOS POR RUBRO"), "Lo que se presupuestó recibir y lo que entró", [P("Las cuotas de administración y las manillas son la mayor parte de los ingresos. Las manillas cambian con la temporada turística." + nota), T(c5, det(ING, TI, "TOTAL INGRESOS"))]));
-  secc.push(sec("ej_gas", "Gastos", N("GASTOS POR RUBRO"), "Lo que se presupuestó gastar y lo que se gastó", [P("Un porcentaje mayor a 100 % indica que el rubro gastó más de lo presupuestado para el período." + nota), T(c5, det(GAS, TG, "TOTAL GASTOS"))]));
+  let nota = conDif.size ? ` Los rubros señalados con (*) presentan una variación superior a ${$(um.pesos)} y al ${ppPct(um.pct, 0)} de lo presupuestado, o se registraron en una cuenta distinta a la presupuestada; su análisis se presenta en la sección 5.`.replace("5", X.completo ? "5" : "4") : "";
+  secc.push(sec("ej_ing", "Ingresos", N("INGRESOS POR RUBRO"), "Presupuesto y ejecución de cada rubro de ingreso", [P(`Las cuotas de administración y el control de acceso (manillas) representan el ${pc(cuo.e + man.e, TI.e)} de los ingresos del período. El ingreso por control de acceso varía según la temporada turística.` + nota), T(c5, det(ING, TI, "TOTAL INGRESOS"))]));
+  secc.push(sec("ej_gas", "Gastos", N("GASTOS POR RUBRO"), "Presupuesto y ejecución de cada rubro de gasto", [P("Un porcentaje de ejecución superior al 100 % indica que el rubro excedió el valor presupuestado para el período." + nota), T(c5, det(GAS, TG, "TOTAL GASTOS"))]));
 
   /* diferencias */
   if (RX) {
     let N0 = X.notas ?? {}, F = [], nom = d => ejNom(d.l.nombre);
     for (const [t, q] of [["ingreso", "INGRESOS"], ["gasto", "GASTOS"]]) {
       let Q = difs.filter(d => d.l.tipo === t).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif)); if (!Q.length) continue; F.push(gr(q, 3));
-      for (const d of Q) { let z = N0[d.l.codigo]?.texto?.trim(); F.push({ estilo: "detalle", celdas: [or(nom(d)), er(d.dif), or(pc(d.v.ejec, d.v.ppto)), or(z || d.explicacion)] }); }
+      for (const d of Q) { let z = N0[d.l.codigo]?.texto?.trim(); F.push({ estilo: "detalle", celdas: [or(nom(d)), er(d.dif), or(pc(d.v.ejec, d.v.ppto)), or(z || ejAnalisis(d, RX))] }); }
     }
-    secc.push(sec("ej_desv", "Diferencias", N("EXPLICACIÓN DE LAS DIFERENCIAS"), `Rubros con diferencia mayor a ${$(um.pesos)} y al ${ppPct(um.pct, 0)}`, F.length ? [P("Se relacionan de mayor a menor. La explicación es la registrada por la administración; cuando no la hay, se describe el comportamiento del rubro según la contabilidad."), T([col("RUBRO", 27, "left"), col("DIFERENCIA", 15), col("%\nEJEC.", 9), col("EXPLICACIÓN", 49, "left")], F)] : [P("No hay diferencias significativas en el período.")]));
+    secc.push(sec("ej_desv", "Variaciones", N("ANÁLISIS DE LAS VARIACIONES"), `Rubros con variación superior a ${$(um.pesos)} y al ${ppPct(um.pct, 0)} de lo presupuestado`, F.length ? [P("Los rubros se presentan en orden descendente según el valor de la variación. El análisis corresponde a la explicación registrada por la administración o, en su defecto, al comportamiento del rubro según los registros contables."), T([col("RUBRO", 27, "left"), col("VARIACIÓN", 15), col("%\nEJEC.", 9), col("ANÁLISIS", 49, "left")], F)] : [P("En el período no se presentan variaciones significativas.")]));
   }
 
   /* mes a mes */
   let fM = [], ac = 0, neg = [];
   for (let m = 0; m < uM; m++) { let i = ING.reduce((a, x) => a + (x.em?.[m] || 0), 0), g = GAS.reduce((a, x) => a + (x.em?.[m] || 0), 0); if (!i && !g) continue; ac += i - g; i < g && neg.push(Be[m].toLowerCase()); fM.push({ estilo: "detalle", celdas: [or(ppxCap(Be[m])), er(i), or(pc(i, TI.pm)), er(g), or(pc(g, TG.pm)), er(i - g), er(ac)] }); }
   fM.push({ estilo: "totalDoble", celdas: [or("ACUMULADO", { bold: !0 }), er(TI.e, { bold: !0 }), or(pc(TI.e, TI.pp), { bold: !0 }), er(TG.e, { bold: !0 }), or(pc(TG.e, TG.pp), { bold: !0 }), er(RES.e, { bold: !0 }), er(ac, { bold: !0 })] });
-  secc.push(sec("ej_mes", "Mes a mes", N("INGRESOS Y GASTOS MES A MES"), "Ejecución de cada mes y excedente acumulado", [
-    P(`El presupuesto de cada mes es de ${$(TI.pm)} en ingresos y ${$(TG.pm)} en gastos. ${neg.length ? `Los gastos superaron los ingresos en ${yJ(neg)}.` : "En todos los meses los ingresos cubrieron los gastos."}`),
-    T([col("MES", 17, "left"), col("INGRESOS", 17), col("%\nPPTO.", 9), col("GASTOS", 17), col("%\nPPTO.", 9), col("EXCEDENTE\nDEL MES", 15), col("EXCEDENTE\nACUMULADO", 16)], fM)]));
+  secc.push(sec("ej_mes", "Mes a mes", N("EJECUCIÓN MENSUAL"), "Ingresos, gastos y resultado de cada mes", [
+    P(`El presupuesto mensual es de ${$(TI.pm)} en ingresos y de ${$(TG.pm)} en gastos. ${neg.length ? `Se registró déficit mensual en ${yJ(neg)}.` : "Todos los meses del período registraron excedente."} El resultado acumulado a ${ult} es un ${exc(RES.e)} de ${$(Math.abs(RES.e))}.`),
+    T([col("MES", 17, "left"), col("INGRESOS", 17), col("%\nPPTO.", 9), col("GASTOS", 17), col("%\nPPTO.", 9), col("RESULTADO\nDEL MES", 15), col("RESULTADO\nACUMULADO", 16)], fM)]));
 
   /* proyección */
   let fP = (t, o, est = "detalle") => { let b = { bold: est !== "detalle" }; return { estilo: est, indent: est === "detalle", celdas: [or(t, b), er(o.p26, b), er(o.e, b), er(o.pr, b), er(o.pr - o.p26, b)] }; };
-  let mD = X.man != null && uM < 12 ? X.man - man.pr : 0;
-  secc.push(sec("ej_proy", "Proyección al cierre", N(`PROYECCIÓN AL CIERRE DE ${A}`), "Presupuesto del año frente al cierre estimado", [
-    P(uM < 12 ? `La proyección suma a lo ejecutado el promedio mensual por ${12 - nM === 1 ? "el mes que falta" : `los ${12 - nM} meses que faltan`}.` : "El año está completo: la proyección es igual a lo ejecutado."),
+  let mD = X.man != null && uM < 12 ? X.man - man.pr : 0, FN = hayF ? ejFondoFilas(RX, X.fondo, "anio").final : null;
+  secc.push(sec("ej_proy", "Proyección al cierre", N(`PROYECCIÓN AL CIERRE DE ${A}`), "Presupuesto anual y cierre estimado de la vigencia", [
+    P(uM < 12 ? `El cierre estimado adiciona a la ejecución acumulada el promedio mensual del período por ${12 - nM === 1 ? "el mes restante" : `los ${12 - nM} meses restantes`} de la vigencia. Bajo este supuesto, el ejercicio cerraría con un ${exc(RES.pr)} de ${$(Math.abs(RES.pr))}${FN != null ? ` y, después de los traslados al fondo de imprevistos, con un ${FN < 0 ? "déficit" : "remanente"} de ${$(Math.abs(FN))}` : ""}.` : "La vigencia se encuentra completa; el cierre corresponde a la ejecución acumulada."),
     T([col("CONCEPTO", 36, "left"), col(`PRESUPUESTO\nAÑO ${A}`, 16), col(`EJECUTADO\n${PER}`, 16), col("CIERRE\nESTIMADO", 16), col("DIFERENCIA\nCON EL PPTO.", 16)], [gr("INGRESOS", 4),
       fP("Cuotas de administración", cuo), fP("Menos: descuento por pronto pago", des), fP("Cuota del fondo de imprevistos", FO), fP("Control de acceso, manillas (sin IVA)", man), fP("Concesiones y explotación de bienes comunes", exp), fP("Otros ingresos", otr), fP("Total ingresos", TI, "subtotal"),
       gr("GASTOS", 4), ...grs(GAS).map(g => fP(grupoN(g), S(GAS.filter(x => x.c.startsWith(g))))), fP("Total gastos", TG, "subtotal"), ...(hayF ? (() => { let a = ejFondoFilas(RX, X.fondo, "anio").filas, b = ejFondoFilas(RX, X.fondo, "acum").filas; return a.map((f, i) => f[3] === "grupo" ? gr(f[0].toUpperCase(), 4) : fP(f[0], { p26: f[1], e: b[i][2], pr: f[2] }, eF[f[3]])); })() : [fP("EXCEDENTE DEL EJERCICIO", RES, "totalDoble")])]),
-    ...(Math.abs(mD) >= 1e6 ? [K(`Manillas: con el comportamiento de la temporada de ${A - 1}, cerrarían en ${$(X.man)}, es decir ${$(Math.abs(mD))} ${mD > 0 ? "más" : "menos"} que el promedio. En ese caso el año cerraría con un ${exc(RES.pr + mD)} de ${$(Math.abs(RES.pr + mD))}.`)] : [])]));
+    ...(Math.abs(mD) >= 1e6 ? [P(`Sensibilidad del ingreso por control de acceso. Si el ingreso por manillas presenta el comportamiento estacional de ${A - 1}, cerraría en ${$(X.man)}, valor ${infS(mD)} en ${$(Math.abs(mD))} al estimado con el promedio. En este escenario el ejercicio cerraría con un ${exc(RES.pr + mD)} de ${$(Math.abs(RES.pr + mD))}${FN != null ? ` y, después de traslados, con un ${FN + mD < 0 ? "déficit" : "remanente"} de ${$(Math.abs(FN + mD))}` : ""}.`)] : [])]));
 
   return { continuo: !0, entidad: C.entidad ?? "AGRUPACIÓN RESERVA DEL MAR P.H.", nit: C.nit ? "NIT. " + C.nit : "", logo: C.logo || void 0, firmantes: C.firmantes, firmasImg: C.firmasImg, secciones: secc, leyendas: [] };
 }
@@ -2036,9 +2053,10 @@ function ejFondoFilas(R, F, alc) {
 }
 function ejFondoTxt(X, alc) {
   if (X.final == null) return "";
-  let a = alc === "anio" ? "Si el año cierra como va, después" : "Después";
-  return (X.final < -.5 ? `${a} de los traslados al fondo no queda excedente para reinvertir: faltan ${ppP(-X.final)}.` : `${a} de los traslados al fondo quedan ${ppP(X.final)} para reinvertir. Su destinación la decide la Asamblea (reglamento, arts. 38 a y 79 c).`)
-    + " El presupuesto aprobado solo previó el traslado de la cuota del 1 %; los intereses, las sanciones y los rendimientos se presupuestaron para cubrir gastos, aunque el reglamento (art. 79) los destina al fondo.";
+  let e = X.filas[0][2], otros = X.traslados + X.filas.find(f => f[0] === EJ_FONDO[0])[2], per = alc === "anio" ? "Según la proyección al cierre, el" : "El";
+  let a = `${per} ${e < 0 ? "déficit" : "excedente"} del ejercicio es de ${ppP(Math.abs(e))} y los traslados al fondo de imprevistos ascienden a ${ppP(X.traslados)}`;
+  let b = X.final < -.5 ? `, por lo que el resultado después de traslados es un déficit de ${ppP(-X.final)} y no existe remanente disponible para reinversión con cargo a la vigencia.` : `, por lo que el resultado después de traslados es un remanente de ${ppP(X.final)}, cuya destinación corresponde a la Asamblea General (reglamento, arts. 38 y 79).`;
+  return a + b + (otros >= 1 ? ` El presupuesto aprobado previó únicamente el traslado de la cuota del 1 %; los ${ppP(otros)} restantes corresponden a intereses, sanciones y rendimientos, que se incluyeron en el presupuesto como fuente de financiación de los gastos y que el artículo 79 del reglamento destina al fondo.` : "");
 }
 function useEjFondo(ses, anio, mes) {
   let [F, setF] = Ve.useState(null);
