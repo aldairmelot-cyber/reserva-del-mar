@@ -2048,7 +2048,11 @@ function useEjFondo(ses, anio, mes) {
 /* filas al final de la tabla de ejecución por rubro */
 function EjFondoFilasTabla({ R, F, alc }) {
   let h = Ve.createElement, X = ejFondoFilas(R, F, alc), num = (v, c) => h("td", { className: "a-right num" + (c ? " " + c : "") }, Math.abs(v) < .5 ? "-" : (v < 0 ? "−" : "") + pe(Math.abs(v)));
-  return h(Ve.Fragment, null, X.filas.map((f, i) => f[3] === "grupo" ? h("tr", { key: i, className: "r-grupo2" }, h("td", { colSpan: 7, style: { paddingLeft: 32 } }, h("b", null, f[0]))) :
+  /* la fila de traslados muestra siempre el total; el detalle por concepto se despliega con la flecha */
+  let [ab, setAb] = Ve.useState(!1), g = X.filas.findIndex(f => f[3] === "grupo"), sub = X.filas.find(f => f[3] === "sub"), ver = (f, i) => f[3] !== "sub" && (ab || f[3] !== "det" || i < g);
+  return h(Ve.Fragment, null, X.filas.map((f, i) => !ver(f, i) ? null : f[3] === "grupo" ? h("tr", { key: i, className: "r-grupo2" },
+      h("td", { style: { paddingLeft: 8 } }, h("span", { className: "r-celda" }, h("button", { type: "button", className: "tg", "aria-expanded": ab, "aria-label": ab ? "Contraer los traslados" : "Desplegar los traslados", onClick: () => setAb(!ab) }, ab ? "▾" : "▸"), h("button", { type: "button", className: "r-nombre", onClick: () => setAb(!ab) }, f[0]))),
+      num(sub[1]), num(sub[2]), num(sub[2] - sub[1]), h("td"), h("td"), h("td")) :
     h("tr", { key: i, className: f[3] === "total" ? "r-total" : f[3] === "sub" ? "r-grupo4" : "r-item" },
       h("td", { style: { paddingLeft: f[3] === "det" ? 48 : 32 } }, f[3] === "det" ? f[0] : h("b", null, f[0])), num(f[1]), num(f[2], f[3] === "total" && f[2] < 0 ? "neg" : ""), num(f[2] - f[1]), h("td"), h("td"), h("td"))),
     X.final == null && h("tr", { className: "r-item" }, h("td", { colSpan: 7, style: { paddingLeft: 32 } }, h("span", { className: "tenue" }, F?.error ? "Traslados al fondo: " + F.error : "Calculando los traslados al fondo de imprevistos…"))));
