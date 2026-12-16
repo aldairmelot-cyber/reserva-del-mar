@@ -14198,8 +14198,21 @@ async function turGuardarArchivo(ses, X, S) {
     if (String(X.cuenta ?? "").replace(/\D/g, "") !== TUR_CTA) throw new Error(`"${X.archivo}": es de la cuenta ${X.cuenta || "(sin número)"}; las ventas entran a la cuenta de manillas ${TUR_CTA}.`);
     let porF = {}, corte = String(X.consulta ?? "").slice(0, 10) || turHoy();
     for (const m of X.movs) (porF[m[0]] ??= []).push(m);
+    /* un día que el archivo puede traer a medias (el día de la consulta, o el primer día de una consulta sin periodo, que el banco corta
+       por cantidad de movimientos) no borra lo que ya estaba guardado de ese día: se juntan los dos y cada movimiento queda una sola vez.
+       Los que ya estaban conservan su orden, para no mover los pagos que recepción ya eligió a mano. */
+    let kMov = m => [cmN(m.d), m.v].join("|");
     for (let f = X.desde; f && f <= X.hasta; f = turSum(f, 1)) {
-      let doc = { fecha: f, movs: (porF[f] ?? []).map(m => ({ d: m[1], ref: m[3] || "", ref2: m[4] || "", v: m[6] })), parcial: f === corte, archivo: X.archivo, por: q.nombre || q.email, cargado: ahora };
+      let nuevos = (porF[f] ?? []).map(m => ({ d: m[1], ref: m[3] || "", ref2: m[4] || "", v: m[6] })), ant = S.banco[f], parcial = f === corte;
+      let aMedias = parcial || (!X.exacto && f === X.desde && X.desde !== X.hasta);
+      if (ant && aMedias) {
+        let quedan = new Map();
+        for (const m of nuevos) quedan.set(kMov(m), [...(quedan.get(kMov(m)) ?? []), m]);
+        for (const m of ant.movs ?? []) { let L = quedan.get(kMov(m)); L?.length && L.shift(); }
+        nuevos = [...(ant.movs ?? []), ...[...quedan.values()].flat()];
+        parcial = parcial && ant.parcial !== false;
+      }
+      let doc = { fecha: f, movs: nuevos, parcial, archivo: X.archivo, por: q.nombre || q.email, cargado: ahora };
       await ses.store.set("tur_banco/" + f, doc); S.banco[f] = doc;
     }
     msg.push(`Banco: ${X.movs.length} movimientos del ${cmFd(X.desde)} al ${cmFd(X.hasta)}${corte && corte <= X.hasta ? ` (el ${cmFd(corte)} está incompleto: se consultó ese mismo día)` : ""}`);
