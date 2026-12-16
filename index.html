@@ -14176,9 +14176,29 @@ var turEsMan = t => t.cta ? String(t.cta).replace(/\D/g, "") === TUR_CTA : !/^0*
 var turPlinkDoc = d => { let T = [...(d.tx ?? []), ...(d.ajenos ?? [])]; return { ...d, tx: T.filter(turEsMan), ajenos: T.filter(t => !turEsMan(t)) }; };
 async function turLeerTodo(ses) {
   let ls = async c => { try { return await ses.store.list(c); } catch { return []; } };
-  let [s, p, b, d, a, c] = await Promise.all(["tur_siigo", "tur_plink", "tur_banco", "tur_dia", "tur_aud"].map(ls).concat([ses.store.get("tur_cfg/main").catch(() => null)]));
+  let [s, p, b, d, a, ar, c] = await Promise.all(["tur_siigo", "tur_plink", "tur_banco", "tur_dia", "tur_aud", "tur_archi"].map(ls).concat([ses.store.get("tur_cfg/main").catch(() => null)]));
   let M = L => Object.fromEntries(L.filter(x => x?.data).map(x => [x.id, x.data]));
-  return { siigo: M(s), plink: Object.fromEntries(Object.entries(M(p)).map(([k, d]) => [k, turPlinkDoc(d)])), banco: M(b), dia: M(d), aud: M(a), cfg: c ?? { inicio: "2026-12-01" } };
+  return { siigo: M(s), plink: Object.fromEntries(Object.entries(M(p)).map(([k, d]) => [k, turPlinkDoc(d)])), banco: M(b), dia: M(d), aud: M(a), arch: M(ar), cfg: c ?? { inicio: "2026-12-01" } };
+}
+/* copia de cada archivo que se sube en Ventas diarias, para volver a leerlo sin subirlo otra vez (por ejemplo, cuando se corrige la lectura).
+   tur_archi/<huella> = { archivo, bytes, partes, tipos, desde, hasta, por, cargado } · tur_arch/<huella>-<n> = { d: base64 }.
+   La huella sale del contenido: el mismo archivo subido dos veces se guarda una sola vez. */
+var TUR_ARCH_MAX = 8 * 1048576;
+async function turHuella(u) { let x = new Uint8Array(await crypto.subtle.digest("SHA-256", u)); return [...x.slice(0, 12)].map(b => b.toString(16).padStart(2, "0")).join(""); }
+async function turGuardarOriginal(ses, f, L, ya) {
+  let u = new Uint8Array(await f.arrayBuffer()); if (u.length > TUR_ARCH_MAX) return { grande: !0 };
+  let id = await turHuella(u); if (ya[id]) return { id, meta: ya[id], ya: !0 };
+  let t = "", T = 600000; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
+  let b64 = btoa(t), n = Math.max(1, Math.ceil(b64.length / T));
+  for (let i = 0; i < n; i++) await ses.store.set(`tur_arch/${id}-${i}`, { d: b64.slice(i * T, (i + 1) * T) });
+  let fs = L.flatMap(x => x.tipo === "banco" ? [x.desde, x.hasta] : x.tipo === "plink" ? [x.txIni, x.txFin] : x.tipo === "siigo" ? [x.ini, x.fin] : x.tipo === "auditoria" ? x.facturas.map(y => y.f) : []).filter(Boolean).sort(), q = cxQuien();
+  let meta = { archivo: f.name, bytes: u.length, partes: n, tipos: [...new Set(L.map(x => x.tipo))], desde: fs[0] ?? null, hasta: fs[fs.length - 1] ?? null, por: q.nombre || q.email, cargado: new Date().toISOString() };
+  await ses.store.set("tur_archi/" + id, meta);
+  return { id, meta };
+}
+async function turLeerOriginal(ses, id, m) {
+  let b = ""; for (let i = 0; i < m.partes; i++) { let d = await ses.store.get(`tur_arch/${id}-${i}`); if (!d) throw new Error(`"${m.archivo}": falta una parte de la copia guardada.`); b += d.d; }
+  return new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], m.archivo);
 }
 /* guarda lo que trae un archivo, separado por fecha */
 async function turGuardarArchivo(ses, X, S) {
@@ -14649,13 +14669,21 @@ function TurPantalla({ ses, notificar }) {
   let hoy = turHoy(), ayer = turSum(hoy, -1);
   function turPend(X) { let L = []; for (let f = X.cfg.inicio || "2026-12-01"; f <= turSum(turHoy(), -1); f = turSum(f, 1)) X.dia[f]?.cierre || L.push(f); return L; }
   let pend = turPend(S);
-  let subir = async files => {
+  /* copia = false cuando se vuelve a leer un archivo que ya está guardado */
+  let subir = async (files, copia = !0) => {
     if (!files?.length) return; setOc("subir");
-    let X = { ...S, siigo: { ...S.siigo }, plink: { ...S.plink }, banco: { ...S.banco }, aud: { ...S.aud } }, ok = [], err = [];
-    for (const f of files) { try { for (const x of [].concat(await cmLeerArchivo(f))) ok.push(...await turGuardarArchivo(ses, x, X)); } catch (e) { err.push(e?.message ?? String(e)); } }
-    setS(X); ok.length && notificar("ok", ok.join(" · ")); err.length && notificar("error", err.join(" · "));
+    let X = { ...S, siigo: { ...S.siigo }, plink: { ...S.plink }, banco: { ...S.banco }, aud: { ...S.aud }, arch: { ...(S.arch ?? {}) } }, ok = [], err = [], sinCopia = [];
+    for (const f of files) {
+      try {
+        let L = [].concat(await cmLeerArchivo(f));
+        for (const x of L) ok.push(...await turGuardarArchivo(ses, x, X));
+        if (copia) try { let g = await turGuardarOriginal(ses, f, L, X.arch); g.grande ? sinCopia.push(`${f.name} (pasa de 8 MB)`) : X.arch[g.id] = g.meta; } catch { sinCopia.push(f.name); }
+      } catch (e) { err.push(e?.message ?? String(e)); }
+    }
+    setS(X); ok.length && notificar("ok", ok.join(" · ") + (sinCopia.length ? ` · No se guardó copia de: ${sinCopia.join(", ")}` : "")); err.length && notificar("error", err.join(" · "));
     ref.current && (ref.current.value = ""); setOc("");
   };
+  let releer = async L => { setOc("subir"); let F = []; try { for (const [id, m] of L) F.push(await turLeerOriginal(ses, id, m)); } catch (e) { notificar("error", e?.message ?? String(e)); setOc(""); return; } setOc(""); await subir(F, !1); };
   let R = turCalcular(D, S), N = turNovs(R), dia = S.dia[D] ?? {}, cerrado = !!dia.cierre;
   let falta = [!R.A && "las auditorías de recepción", !R.s && "el reporte de Siigo", !R.tieneP && R.dat === 0 && "el reporte de Plink", !R.b && "los movimientos del banco"].filter(Boolean);
   let abiertas = N.filter(n => !notas[n.k]?.res);
@@ -14794,7 +14822,15 @@ function TurPantalla({ ses, notificar }) {
           h("button", { type: "button", className: "btn btn-primario", disabled: !!oc, onClick: () => ref.current?.click() }, oc === "subir" ? "Leyendo…" : "Subir reportes"))),
       h("p", { className: "tenue", style: { margin: "8px 0 0", fontSize: 12.5 } }, "Suba los reportes (pueden ir juntos): las auditorías de todos los turnos, Siigo «Ventas por cliente» de este día, Plink «Reporte Conciliar» y el movimiento del banco de la cuenta de manillas (CSV o PDF). Auditorías, Plink y banco pueden traer varios días: la app los separa por fecha y quita las repetidas."),
       falta.length > 0 && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "Falta: " + falta.join(", ") + "."),
-      R.b?.parcial && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "El movimiento del banco de este día se descargó el mismo día: puede faltar algo. Vuelva a subirlo mañana.")),
+      R.b?.parcial && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "El movimiento del banco de este día se descargó el mismo día: puede faltar algo. Vuelva a subirlo mañana."),
+      (() => { let A = Object.entries(S.arch ?? {}).filter(([, m]) => m.desde && m.desde <= D && (m.hasta ?? m.desde) >= D).sort((a, b) => a[1].cargado.localeCompare(b[1].cargado));
+        let nom = { banco: "banco", plink: "Plink", siigo: "Siigo", auditoria: "auditoría" };
+        return A.length > 0 && h("details", { style: { marginTop: 8 } }, h("summary", { style: { cursor: "pointer", fontSize: 13 } }, `Archivos guardados de este día (${A.length})`),
+          h("p", { className: "tenue", style: { fontSize: 12.5, margin: "6px 0" } }, "Copia de cada archivo que se subió. «Volver a leer» lo carga otra vez como si se subiera de nuevo, sin buscarlo en el computador."),
+          puede && A.length > 1 && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => releer(A) }, "Volver a leer todos"),
+          h("ul", { style: { margin: "6px 0 0", paddingLeft: 18, fontSize: 13 } }, A.map(([id, m]) => h("li", { key: id, style: { marginBottom: 4 } },
+            `${m.archivo} · ${(m.tipos ?? []).map(t => nom[t] ?? t).join(", ")} · del ${cmFd(m.desde)}${m.hasta && m.hasta !== m.desde ? ` al ${cmFd(m.hasta)}` : ""} · subido por ${m.por} el ${cmFh(m.cargado)} `,
+            puede && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => releer([[id, m]]) }, "Volver a leer"))))); })()),
     h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", margin: "12px 0" } },
       tarjeta("Facturado en Siigo", turP(R.fact), R.A ? `${R.A.F.length} facturas en las auditorías (${turP(R.totAud)})` : `${R.C.length} clientes`),
       tarjeta("Pagado con datáfono", turP(R.dat), `${R.ntx} pagos con tarjeta (valor de la venta)`),
