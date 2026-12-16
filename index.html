@@ -4802,18 +4802,6 @@ function fiCalcular({ anio, mes, bal, aux, ppto, cfg }) {
   return r;
 }
 
-/* nota técnica: ingresos por explotación de bienes comunes y fondo de imprevistos (art. 79 f) — proposición del presupuesto 2027 */
-function fiNotaExplot(r, h, p, b, tot) {
-  let P = aclP, mesT = `${fiFin(r.anio, r.mes)} de ${fiMeses[r.mes - 1].toLowerCase()} de ${r.anio}`, h3 = t => b.push({ tipo: "parrafo", texto: t, estilo: "h3" });
-  h("2. INGRESOS POR EXPLOTACI\xD3N DE BIENES COMUNES (ART. 79, LITERAL f)");
-  p(`El literal f) del art\xEDculo 79 del reglamento de propiedad horizontal (E.P. 753 de 2023, p\xE1g. 318) incluye entre los recursos que forman el fondo de imprevistos el producto de la explotaci\xF3n econ\xF3mica de los bienes comunes no esenciales o de los destinados a ese fin por la Asamblea General. ${r.explot >= 1 ? `Al ${mesT} la copropiedad registra ingresos por este concepto por ${P(r.explot)}.` : `Al ${mesT} la copropiedad no registra ingresos por este concepto.`} Estos ingresos no se suman en el saldo que debe tener el fondo (secci\xF3n 1), por las razones t\xE9cnicas y normativas que se exponen a continuaci\xF3n.`);
-  if (r.expCtas.length) b.push({ tipo: "tabla", columnas: [{ titulo: "CUENTA", ancho: 14, alin: "left" }, { titulo: "NOMBRE", ancho: 64, alin: "left" }, { titulo: "ACUMULADO AL CORTE", ancho: 22, alin: "right" }], cabecera: !0,
-    filas: [...r.expCtas.map(c => ({ estilo: "detalle", celdas: [or(String(c.codigo)), or(c.nombre), er(c.sf)] })), tot("TOTAL INGRESOS POR EXPLOTACI\xD3N DE BIENES COMUNES", r.explot, 2)] });
-  h3("Fundamento normativo y decisi\xF3n de la Asamblea");
-  p("El literal f) no opera de forma aislada. El art\xEDculo 24, par\xE1grafo 2, del mismo reglamento (p\xE1g. 150), en concordancia con el art\xEDculo 19, par\xE1grafo 2, de la Ley 675 de 2001, dispone que las contraprestaciones derivadas de la explotaci\xF3n de los bienes comunes son para beneficio de la copropiedad y se destinan al pago de expensas comunes o a gastos de inversi\xF3n, seg\xFAn lo decida la Asamblea General. A su vez, el art\xEDculo 35 de la Ley 675 establece como \xFAnica fuente obligatoria del fondo un porcentaje no inferior al 1 % del presupuesto anual de gastos comunes, y deja a la Asamblea la incorporaci\xF3n de los dem\xE1s ingresos que considere pertinentes. Le\xEDdas en conjunto, y en el entendido de que el reglamento se interpreta en armon\xEDa con la ley, estas normas atribuyen a la Asamblea la decisi\xF3n sobre el destino de los ingresos por explotaci\xF3n: el literal f) aplica cuando la Asamblea los destina al fondo o no les ha dado otra destinaci\xF3n.");
-  p(`La Asamblea ejerci\xF3 esa facultad al aprobar el presupuesto de la vigencia ${r.anio}. Conforme al art\xEDculo 38, literal a), del reglamento, el presupuesto general considera los aprovechamientos de la copropiedad, y la diferencia entre ingresos y gastos se distribuye entre los copropietarios seg\xFAn su coeficiente. El presupuesto aprobado incorpor\xF3 los ingresos por concesiones y explotaci\xF3n de \xE1reas comunes como fuente de financiaci\xF3n de los gastos de funcionamiento; con ello quedaron destinados al pago de expensas comunes y redujeron, en la misma cuant\xEDa, las expensas a cargo de los propietarios. Esa es la destinaci\xF3n vigente. Llevarlos al fondo sin una nueva decisi\xF3n de la Asamblea desfinanciar\xEDa el presupuesto aprobado y generar\xEDa un d\xE9ficit que, seg\xFAn el art\xEDculo 41 del reglamento, solo puede cubrirse con un reajuste de cuotas aprobado por la Asamblea.`);
-}
-
 function fiHallazgos(r) {
   let H = [], P = aclP, mesT = `${fiFin(r.anio, r.mes)} de ${fiMeses[r.mes - 1].toLowerCase()}`;
   if (Math.abs(r.pendiente) < 1) H.push(`Al ${mesT} los traslados est\xE1n al d\xEDa.`);
@@ -4827,56 +4815,75 @@ function fiHallazgos(r) {
 }
 
 var FI_NOTA_TOTAL = "* En la fila Total, el saldo anterior no es una sumatoria de la columna: corresponde al saldo por trasladar al inicio del per\xEDodo (1 de enero). Las dem\xE1s columnas s\xED se suman.";
+/* Informe del fondo (PDF y Word). Mismo formato del presupuesto 2027: hoja vertical, secciones numeradas en panel, una cifra clave
+   y tablas cortas. El detalle (recaudo, explicación de cada columna) queda en la pantalla. */
 function fiDoc(r, entidad, fir) {
-  let per = `Corte al ${fiFin(r.anio, r.mes)} de ${fiMeses[r.mes - 1].toLowerCase()} de ${r.anio}`, b = [], h = t => b.push({ tipo: "parrafo", texto: t, estilo: "h2" }), p = t => b.push({ tipo: "parrafo", texto: t, estilo: "normal" });
-  let tot = (n, v, k = 1) => ({ estilo: "totalDoble", celdas: [or(n, { bold: !0 }), ...pl(k - 1), er(v, { bold: !0 })] }), rojo = v => Math.abs(v) >= 1 ? { color: "rojo" } : {};
-  h("1. C\xD3MO DEBE ESTAR EL FONDO");
-  p("Seg\xFAn el art\xEDculo 79 del reglamento de propiedad horizontal, el fondo de imprevistos se forma con el 1% para el fondo, los intereses de mora y las sanciones (lo efectivamente recaudado) y los rendimientos de sus inversiones, entre otros.");
-  b.push({ tipo: "tabla", columnas: [{ titulo: "CONCEPTO", ancho: 78, alin: "left" }, { titulo: "VALOR", ancho: 22, alin: "right" }], cabecera: !0, filas: [
-    { estilo: "detalle", celdas: [or(`Saldo contable del fondo (cuenta ${FI_CFG.fondo}) al corte`), er(r.fondoSF)] },
-    { estilo: "detalle", celdas: [or("M\xE1s: 1% del gasto presupuestado del a\xF1o"), er(r.uno)] },
-    ...FI_CFG.conceptos.map((c, k) => ({ estilo: "detalle", celdas: [or(`M\xE1s: ${c[1].toLowerCase()} recaudados`), er(r.conc[k])] })),
-    { estilo: "detalle", celdas: [or("M\xE1s: rendimientos de la inversi\xF3n del fondo (art. 79 d)"), er(r.rendT)] },
-    ...(Math.abs(r.ajusteAnterior) >= 1 ? [{ estilo: "detalle", celdas: [or("M\xE1s: a\xF1os anteriores no abonados al patrimonio (ajuste contra 3705)"), er(r.ajusteAnterior)] }] : []),
-    tot("SALDO QUE DEBE TENER EL FONDO", r.debeEstar)] });
-  fiNotaExplot(r, h, p, b, tot);
-  h("3. TRASLADOS MES A MES");
-  p("El saldo acumulado por trasladar refleja, a cada corte mensual, la diferencia entre los recursos causados con destino al fondo de imprevistos y los efectivamente trasladados: saldo anterior + total del mes − trasladado en el mes. No corresponde a partidas pendientes de cada mes, sino al arrastre acumulado que se va depurando con los traslados siguientes; el valor determinante es el saldo al corte. Los rendimientos se abonan en la misma fiducia, por eso cuentan como trasladados en el mes en que se causan.");
-  let cols = [{ titulo: "MES", ancho: 10.5, alin: "left" }, { titulo: "SALDO\nANTERIOR", ancho: 9, alin: "right" }, { titulo: "1% GASTO\nPRESUP.", ancho: 9, alin: "right" }, ...FI_CFG.conceptos.map(c => ({ titulo: c[2], ancho: 10, alin: "right" })), { titulo: "RENDIMIENTOS\nFIDUCIA", ancho: 10.5, alin: "right" }, { titulo: "TOTAL DEL\nMES", ancho: 10, alin: "right" }, { titulo: "TRASLADADO", ancho: 10, alin: "right" }, { titulo: "SALDO ACUM.\nPOR TRASLADAR", ancho: 11.5, alin: "right" }];
-  let fm = r.M.map(x => ({ estilo: "detalle", celdas: [or(fiMeses[x.m - 1]), er(x.ant), er(x.uno), ...x.c.map(v => er(v)), er(x.rend), er(x.total), er(x.trasladado), er(x.saldo)] }));
-  fm.push({ estilo: "totalDoble", celdas: [or("TOTAL", { bold: !0 }), { ...er(r.saldoInicial, { bold: !0 }), t: er(r.saldoInicial).t + "*" }, er(r.uno, { bold: !0 }), ...r.conc.map(v => er(v, { bold: !0 })), er(r.rendT, { bold: !0 }), er(r.incrementos, { bold: !0 }), er(r.trasladado, { bold: !0 }), er(r.pendiente, { bold: !0 })] });
-  b.push({ tipo: "tabla", columnas: cols, filas: fm, cabecera: !0 });
-  b.push({ tipo: "parrafo", estilo: "nota", texto: FI_NOTA_TOTAL });
-  p(fiCierreTxt(r, aclP));
-  let T = r.M.flatMap(x => x.tras).concat(r.posteriores);
-  if (T.length) {
-    b.push({ tipo: "parrafo", texto: "Traslados realizados", estilo: "h3" });
-    b.push({ tipo: "tabla", columnas: [{ titulo: "FECHA", ancho: 11, alin: "left" }, { titulo: "DOCUMENTO", ancho: 13, alin: "left" }, { titulo: "DETALLE", ancho: 48, alin: "left" }, { titulo: "ORIGEN", ancho: 14, alin: "left" }, { titulo: "VALOR", ancho: 14, alin: "right" }], cabecera: !0,
-      filas: [...T.map(t => ({ estilo: "detalle", celdas: [or(fiFecha(t.f)), or(t.doc), or(String(t.nota).slice(0, 120)), or(t.origen), er(t.valor)] })), tot("TOTAL", T.reduce((a, t) => a + t.valor, 0), 4)] });
-    if (r.posteriores.length) p(`Saldo por trasladar despu\xE9s de los traslados posteriores al corte: ${aclP(r.pendienteHoy)} (${fiEstado(r.pendienteHoy).toLowerCase()}).`);
-  }
-  h("4. PARA QUE TODO CUADRE");
-  b.push({ tipo: "parrafo", texto: "Dinero a la fiducia", estilo: "h3" });
-  b.push({ tipo: "tabla", columnas: [{ titulo: "CONCEPTO", ancho: 80, alin: "left" }, { titulo: "VALOR", ancho: 20, alin: "right" }], cabecera: !0, filas: [
-    { estilo: "detalle", celdas: [or("Pendiente por trasladar al corte"), er(Math.max(0, r.pendiente))] },
-    ...(r.posteriores.length ? [{ estilo: "detalle", celdas: [or("Menos: traslados hechos despu\xE9s del corte"), er(-r.trasPost)] }, tot("PENDIENTE HOY", Math.max(0, r.pendienteHoy))] : [])] });
-  b.push({ tipo: "parrafo", texto: "Abonos al patrimonio del fondo (cuenta 3305)", estilo: "h3" });
-  b.push({ tipo: "tabla", columnas: [{ titulo: "CONCEPTO", ancho: 44, alin: "left" }, { titulo: "ASIENTO", ancho: 38, alin: "left" }, { titulo: "VALOR", ancho: 18, alin: "right" }], cabecera: !0, filas: [
-    { estilo: "detalle", celdas: [or("Saldo actual del fondo"), or(""), er(r.fondoSF)] },
-    { estilo: "detalle", celdas: [or("Lo del a\xF1o: 1%, intereses y sanciones recaudados y rendimientos"), or("D\xE9bito ingresos del a\xF1o \xB7 cr\xE9dito 3305"), er(r.incrementos)] },
-    ...(Math.abs(r.ajusteAnterior) >= 1 ? [{ estilo: "detalle", celdas: [or("A\xF1os anteriores: dinero del fondo en la fiducia no abonado al patrimonio"), or(r.ajusteAnterior > 0 ? "D\xE9bito 3705 \xB7 cr\xE9dito 3305" : "D\xE9bito 3305 \xB7 cr\xE9dito 3705"), er(r.ajusteAnterior)] }] : []),
-    { estilo: "totalDoble", celdas: [or("PATRIMONIO DEL FONDO DESPU\xC9S DE LOS ABONOS", { bold: !0 }), or(""), er(r.patrimonioDespues, { bold: !0 })] }] });
-  p(`Fiducia despu\xE9s del traslado: ${aclP(r.fiduciaDespues)}. Patrimonio del fondo despu\xE9s de los abonos: ${aclP(r.patrimonioDespues)}. Diferencia: ${aclP(r.fiduciaDespues - r.patrimonioDespues)}.${r.otrosDep.length ? ` El ajuste de a\xF1os anteriores incluye ${r.otrosDep.map(x => `${fiDocL(x.doc)} del ${fiFecha(x.f)} por ${aclP(x.d)}`).join("; ")}${Math.abs(r.difInicial) >= 1 ? ` y la diferencia que tra\xEDa la fiducia al 1 de enero (${aclP(r.difInicial)})` : ""}.` : ""}`);
-  if (r.descSI && r.yaLiqT >= 1) p(`No se cuentan ${aclP(r.yaLiqT)} recaudados de la cartera que ya estaba al 1 de enero: se liquidaron al fondo en el a\xF1o en que se causaron.`);
-  h("5. OBSERVACIONES");
-  fiHallazgos(r).forEach(x => b.push({ tipo: "parrafo", estilo: "vineta", texto: x }));
-  b.push({ tipo: "parrafo", estilo: "normal", texto: "Emitido por el Departamento de Contabilidad de la Agrupaci\xF3n Reserva del Mar P.H." });
-  b.push({ tipo: "firma1", w: fir?.w || 0, h: fir?.h || 0, lineas: [fir?.nombre || RP_FIRMANTE.nombre, fir?.cargo || RP_FIRMANTE.cargo, "Departamento de Contabilidad", "Agrupaci\xF3n Reserva del Mar P.H."] });
-  return { entidad: entidad.entidad, nit: "NIT. " + entidad.nit, logo: entidad.logo || void 0, firmantes: entidad.firmantes, firmasImg: { ...(entidad.firmasImg || {}), unico: fir?.img || void 0 },
-    secciones: [{ id: "fondo", nombre: "Fondo de imprevistos", titulo: "AUDITOR\xCDA DEL FONDO DE IMPREVISTOS", subtitulos: [per, "Reglamento de propiedad horizontal, art. 79 \xB7 Ley 675 de 2001, art. 35"], orientacion: "landscape", bloques: b }],
-    leyendas: ["Cifras Expresadas en Pesos Colombianos (COP$)"] };
+  let mesL = fiMeses[r.mes - 1].toLowerCase(), corte = `Corte al ${fiFin(r.anio, r.mes)} de ${mesL} de ${r.anio}`, P = aclP, N = 0;
+  let col = (titulo, ancho, alin = "right") => ({ titulo, ancho, alin }), p = texto => ({ tipo: "parrafo", estilo: "normal", texto }), k = texto => ({ tipo: "parrafo", estilo: "clave", texto }), h3 = texto => ({ tipo: "parrafo", estilo: "h3", texto }), v = texto => ({ tipo: "parrafo", estilo: "vineta", texto });
+  let T = (columnas, filas) => ({ tipo: "tabla", cabecera: !0, columnas, filas }), neg = { bold: !0 };
+  let sec = (id, nombre, titulo, sub, bloques) => ({ id, nombre, titulo: `${++N}. ${titulo}`, subtitulos: [corte, sub], orientacion: "portrait", panel: !0, bloques });
+  let fila = (celdas, estilo = "detalle") => ({ estilo, indent: estilo === "detalle", celdas }), grupo = (t, n) => fila([or(t, neg), ...pl(n)], "grupo");
+  let nom = t => { let x = String(t || "").replace(/^ITEM\s*-?\s*[\d.,]*\s*-?\s*/i, "").replace(/\s+/g, " ").trim().toLowerCase(); return (x.charAt(0).toUpperCase() + x.slice(1)).replace(/bancolombia/gi, "Bancolombia").replace(/n°\s*/gi, "n.° ").replace(/\binversion\b/gi, "inversión"); };
+  let por = Math.max(0, r.pendiente), ajuste = Math.abs(r.ajusteAnterior) >= 1, secc = [];
+
+  let estado = Math.abs(r.pendiente) < 1 ? "Traslados al día" : r.pendiente > 0 ? `Por trasladar ${P(r.pendiente)}` : `Trasladado de más ${P(-r.pendiente)}`;
+  secc.push(sec("fi_estado", "Estado del fondo", "ESTADO DEL FONDO DE IMPREVISTOS", "Saldo que debe tener el fondo y recursos que lo respaldan", [
+    p("El fondo se forma con el 1 % del presupuesto de gastos (Ley 675 de 2001, art. 35) y con los intereses de mora, las sanciones y los rendimientos de su inversión (reglamento de propiedad horizontal, art. 79). Los intereses y las sanciones se toman por el valor efectivamente recaudado."),
+    k(`Debe tener ${P(r.debeEstar)} · Invertido ${P(r.inversion)} · ${estado}.`),
+    T([col("CONCEPTO", 56, "left"), col("NORMA", 22, "left"), col("VALOR", 22)], [
+      fila([or(`Saldo contable del fondo (cuenta ${FI_CFG.fondo})`), or(""), er(r.fondoSF)]),
+      grupo(`RECURSOS DEL AÑO ${r.anio}`, 2),
+      fila([or("1 % del presupuesto de gastos"), or("Ley 675, art. 35"), er(r.uno)]),
+      ...FI_CFG.conceptos.map((c, i) => fila([or(c[1]), or("Reglamento, art. 79 b)"), er(r.conc[i])])),
+      fila([or("Rendimientos de la inversión"), or("Reglamento, art. 79 d)"), er(r.rendT)]),
+      fila([or("Total recursos del año", neg), or(""), er(r.incrementos, neg)], "subtotal"),
+      ...(ajuste ? [fila([or("Años anteriores no abonados al patrimonio"), or("Ajuste contra 3705"), er(r.ajusteAnterior)])] : []),
+      fila([or("SALDO QUE DEBE TENER EL FONDO", neg), or(""), er(r.debeEstar, neg)], "totalDoble"),
+      grupo("RECURSOS QUE LO RESPALDAN", 2),
+      ...r.invCtas.filter(c => Math.abs(c.sf) >= 1).sort((a, b) => b.sf - a.sf).map(c => fila([or(nom(c.nombre)), or("Cuenta " + c.codigo), er(c.sf)])),
+      ...(por >= 1 ? [fila([or("Por trasladar a la fiducia"), or(""), er(por)])] : []),
+      fila([or("TOTAL RECURSOS DEL FONDO", neg), or(""), er(r.fiduciaDespues, neg)], "totalDoble")])]));
+
+  let tras = r.M.flatMap(x => x.tras).concat(r.posteriores), manual = tras.some(t => t.origen !== "Contabilidad");
+  secc.push(sec("fi_mes", "Traslados", "TRASLADOS MES A MES", "Recursos de cada mes, valor trasladado y saldo acumulado", [
+    p("El saldo pendiente por trasladar es acumulado: saldo anterior, más los recursos del mes, menos lo trasladado. Los rendimientos se abonan en la misma fiducia, por lo que se cuentan como trasladados."),
+    T([col("MES", 12, "left"), col("1 % DEL\nGASTO", 10.5), col("INTERÉS\nDE MORA", 10.5), col("FALTAS\nGRAVES", 10.5), col("INASIS-\nTENCIA", 10.5), col("RENDI-\nMIENTOS", 10.5), col("TOTAL\nDEL MES", 11.5), col("TRASLA-\nDADO", 12), col("SALDO\nPENDIENTE", 12)], [
+      fila([or("Saldo inicial"), or(""), or(""), or(""), or(""), or(""), or(""), or(""), er(r.saldoInicial)]),
+      ...r.M.map(x => fila([or(fiMeses[x.m - 1]), er(x.uno), ...x.c.map(y => er(y)), er(x.rend), er(x.total), er(x.trasladado), er(x.saldo)])),
+      fila([or("TOTAL", neg), er(r.uno, neg), ...r.conc.map(y => er(y, neg)), er(r.rendT, neg), er(r.incrementos, neg), er(r.trasladado, neg), er(r.pendiente, neg)], "totalDoble")]),
+    p(fiCierreTxt(r, P)),
+    ...(tras.length ? [h3("Traslados de dinero a la fiducia"),
+      T([col("FECHA", 13, "left"), col("DOCUMENTO", 14, "left"), col("DETALLE", 55, "left"), col("VALOR", 18)], [
+        ...tras.map(t => fila([or(fiFecha(t.f)), or(String(t.doc || "").toUpperCase()), or((nom(t.nota).slice(0, 170) || "Traslado a la fiducia") + (t.origen !== "Contabilidad" ? " (*)" : "")), er(t.valor)])),
+        fila([or("TOTAL", neg), or(""), or(""), er(tras.reduce((a, t) => a + t.valor, 0), neg)], "totalDoble")]),
+      ...(manual ? [p("(*) Registrado en la app; aún no figura en el libro auxiliar.")] : []),
+      ...(r.posteriores.length ? [p(`Incluye ${P(r.trasPost)} trasladados después del corte. Con ellos, ${Math.abs(r.pendienteHoy) < 1 ? "el fondo queda al día" : r.pendienteHoy > 0 ? `queda pendiente ${P(r.pendienteHoy)}` : `queda trasladado de más ${P(-r.pendienteHoy)}, que se descuenta del próximo traslado`}.`)] : [])] : [])]));
+
+  secc.push(sec("fi_reg", "Registros pendientes", "REGISTROS PARA IGUALAR LA INVERSIÓN Y EL PATRIMONIO", `Inversión del fondo frente a la cuenta ${FI_CFG.fondo}`, [
+    T([col("CONCEPTO", 56, "left"), col("INVERSIÓN\nDEL FONDO", 22), col(`PATRIMONIO\n(CUENTA ${FI_CFG.fondo})`, 22)], [
+      fila([or("Saldo al corte"), er(r.inversion), er(r.fondoSF)]),
+      ...(por >= 1 ? [fila([or("Traslado pendiente del banco a la fiducia"), er(por), er(0)])] : []),
+      fila([or(`Recursos del año: débito a ingresos, crédito a ${FI_CFG.fondo}`), er(0), er(r.incrementos)]),
+      ...(ajuste ? [fila([or(r.ajusteAnterior > 0 ? `Años anteriores: débito a 3705, crédito a ${FI_CFG.fondo}` : `Años anteriores: débito a ${FI_CFG.fondo}, crédito a 3705`), er(0), er(r.ajusteAnterior)])] : []),
+      fila([or("SALDO DESPUÉS DE LOS REGISTROS", neg), er(r.fiduciaDespues, neg), er(r.patrimonioDespues, neg)], "totalDoble")]),
+    ...(ajuste && r.otrosDep.length ? [p(`El ajuste de años anteriores incluye ${r.otrosDep.map(x => `${fiDocL(x.doc)} del ${fiFecha(x.f)} por ${P(x.d)}`).join("; ")}${Math.abs(r.difInicial) >= 1 ? ` y la diferencia que traía la inversión al 1 de enero (${P(r.difInicial)})` : ""}.`)] : [])]));
+
+  let obs = [];
+  if (r.explot >= 1) obs.push(`Explotación de bienes comunes: al corte suma ${P(r.explot)} y no se incluye en el fondo. El literal f) del artículo 79 la menciona, pero su destino lo decide la Asamblea (reglamento, art. 24, par. 2; Ley 675 de 2001, art. 19, par. 2), que la incorporó al presupuesto ${r.anio} para financiar los gastos. Trasladarla al fondo requiere una nueva decisión de la Asamblea y un ajuste del presupuesto.`);
+  if (r.descSI && r.yaLiqT >= 1) obs.push(`Cartera de años anteriores: no se cuentan ${P(r.yaLiqT)} recaudados de intereses y sanciones que ya estaban causados al 1 de enero, porque se liquidaron al fondo en el año en que se causaron.`);
+  if (r.noRec.length) obs.push(`Movimientos que no son recaudo: ${r.noRec.length === 1 ? "un registro" : r.noRec.length + " registros"} por ${P(r.noRecTotal)} en las cuentas de intereses y sanciones corresponde${r.noRec.length === 1 ? "" : "n"} a reversiones o depuraciones y no se traslada${r.noRec.length === 1 ? "" : "n"} al fondo.`);
+  secc.push(sec("fi_obs", "Observaciones", "OBSERVACIONES", "Criterios aplicados en la liquidación", [
+    ...(obs.length ? obs.map(v) : [p("No hay observaciones adicionales.")]),
+    { tipo: "firma1", w: fir?.w || 0, h: fir?.h || 0, lineas: [fir?.nombre || RP_FIRMANTE.nombre, fir?.cargo || RP_FIRMANTE.cargo, "Departamento de Contabilidad", "Agrupación Reserva del Mar P.H."] }]));
+
+  return { continuo: !0, entidad: entidad.entidad, nit: "NIT. " + entidad.nit, logo: entidad.logo || void 0, firmantes: entidad.firmantes, firmasImg: { ...(entidad.firmasImg || {}), unico: fir?.img || void 0 }, secciones: secc, leyendas: [] };
 }
 
+/* para Word: todo seguido en un solo bloque, porque allí cada sección empieza en hoja nueva */
+function fiDocWord(D) {
+  let S0 = D.secciones[0], bloques = D.secciones.flatMap(s => [{ tipo: "parrafo", estilo: "h2", texto: s.titulo }, ...s.bloques]);
+  return { ...D, secciones: [{ ...S0, id: "fondo", nombre: "Fondo de imprevistos", titulo: "AUDITORÍA DEL FONDO DE IMPREVISTOS", subtitulos: [S0.subtitulos[0]], bloques }] };
+}
 function FiSeccion({ ses, notificar, entidad, soloLectura }) {
   let hoy = new Date(), [anio, setAnio] = Ve.useState(hoy.getFullYear()), [mes, setMes] = Ve.useState(0);
   let [base, setBase] = Ve.useState(null), [cfg, setCfg] = Ve.useState({}), [err, setErr] = Ve.useState(""), [carg, setCarg] = Ve.useState(false), [gen, setGen] = Ve.useState(false);
@@ -4929,7 +4936,7 @@ function FiSeccion({ ses, notificar, entidad, soloLectura }) {
   };
   let quitar = async id => { await guardarCfg({ ...cfg, traslados: (cfg.traslados ?? []).filter(t => t.id !== id) }); };
   let P = aclP, anios = [hoy.getFullYear(), hoy.getFullYear() - 1];
-  let descargar = async (word) => { setGen(true); try { let fir = (await cmFirmantes(ses, entidad).catch(() => null))?.aldahir, D = fiDoc(r, entidad, fir); await BL(ses, `Fondo_de_imprevistos_${fiMeses[r.mes - 1]}_${r.anio}.${word ? "docx" : "pdf"}`, word ? await Ls(D) : await en(D), notificar); } catch (e) { notificar("error", e.message || String(e)); } setGen(false); };
+  let descargar = async (word) => { setGen(true); try { let fir = (await cmFirmantes(ses, entidad).catch(() => null))?.aldahir, D = fiDoc(r, entidad, fir); await BL(ses, `Fondo_de_imprevistos_${fiMeses[r.mes - 1]}_${r.anio}.${word ? "docx" : "pdf"}`, word ? await Ls(fiDocWord(D)) : await en(D), notificar); } catch (e) { notificar("error", e.message || String(e)); } setGen(false); };
   let th = (t, i, der) => aH("th", { key: i, className: der ? "a-right" : "" }, t), num = (v, b, cls) => aH("td", { className: "a-right num" + (cls ? " " + cls : "") }, b ? aH("b", null, P(v)) : P(v));
   let chip = v => aH("span", { className: "chip " + (Math.abs(v) < 1 ? "chip-ok" : v > 0 ? "chip-warn" : "chip-gris") }, fiEstado(v));
   return aH(Ve.Fragment, null,
