@@ -15074,7 +15074,7 @@ function TurPantalla({ ses, notificar }) {
       let L = Object.values(G), ab = L.filter(x => x[0].recl.estado !== "baja"), ce = L.filter(x => x[0].recl.estado === "baja");
       let caso = X => { let c = X[0].recl, k = "seg" + X[0].fac; return h("div", { key: k, style: { borderTop: "1px solid var(--linea)", padding: "10px 0" } },
         h("div", null, h("b", null, turP(X.reduce((a, f) => a + f.v, 0))), ` · ${X.map(f => `${f.fac}${f.apto ? " (" + f.apto + ")" : ""}`).join(" + ")} · ${turFl(X[0].f)} `, h("span", { className: "est " + (c.estado === "baja" ? "est-info" : "est-alerta") }, turReclEst(c))),
-        h("div", { className: "tenue" }, [c.sop && `Comprobante ${c.sop}`, c.fechaC, c.origen && `cuenta de origen *${c.origen}`, `recibió ${[...new Set(X.map(f => f.rec))].filter(Boolean).join(" y ") || "recepción"}`].filter(Boolean).join(" · ")),
+        h("div", { className: "tenue" }, [c.sop && `Comprobante ${c.sop}`, c.fechaC, c.origen && `cuenta de origen *${c.origen}`, `facturó ${[...new Set(X.map(f => f.rec))].filter(Boolean).join(" y ") || "recepción"}`].filter(Boolean).join(" · ")),
         h("ul", { style: { margin: "6px 0", paddingLeft: 20, fontSize: 13 } }, (c.hist ?? []).map((x, i) => h("li", { key: i }, `${cmFh(x.fecha)} · ${x.por} · ${turReclEst(x)}${x.t ? ": " + x.t : ""}`))),
         h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
           h("button", { type: "button", className: "btn btn-sm", onClick: () => { setD(X[0].f); setModo("dia"); } }, "Ver el día"),
