@@ -14305,6 +14305,9 @@ function turCruceTodo(S) {
   for (const d of dias) for (const [fac, c] of Object.entries(S.dia?.[d]?.pagosDe ?? {})) if (!porFac.has(fac)) for (const x of c.pagos) espera[x.d + "@" + base(x.k)] = { fac, dia: d };
   for (const d of dias) for (const [k, c] of Object.entries(S.dia?.[d]?.porFact ?? {})) {
     let j = buscar(k, d); if (j == null || !igual(P[j].v, c.v)) continue;
+    /* un pago que quedó «por identificar» se suelta cuando aparece una sola factura sin pago por ese mismo valor y medio (ese día, el anterior
+       o el siguiente): ya se sabe de quién es y se cruza solo */
+    if (c.tipo === "ident" && F.filter(f => !f.pagos.length && f.dat === P[j].dat && igual(f.v, P[j].v) && f.f >= turSum(d, -1) && f.f <= turSum(d, 1)).length === 1) continue;
     libre[j] = !1; P[j].pf = c; porFact.push({ p: P[j], k, d, c, espera: espera[d + "@" + base(k)] ?? null });
   }
   /* 1) un solo pago para varias facturas: mismo soporte de transferencia (o misma tarjeta y voucher), que suman exactamente un pago.
@@ -14333,7 +14336,10 @@ function turCruceTodo(S) {
     if (!O.length) for (let a = 0; a < C.length && O.length < 50; a++) for (let b = a + 1; b < C.length; b++) { let q = P[C[a]].v + P[C[b]].v; if (q > f.v) continue; for (let c = b + 1; c < C.length; c++) if (igual(q + P[C[c]].v, f.v) && sirve([C[a], C[b], C[c]])) O.push([C[a], C[b], C[c]]); }
     return O.length ? O.map((o, i) => [peso(o), i, o]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0][2] : null;
   };
-  let persona = J => new Set(J.map(j => P[j].dat ? "d" + P[j].t4 : P[j].desc)).size;
+  /* quién pagó: la tarjeta, o el nombre que trae el banco. Una descripción sin nombre («TRANSFERENCIA CTA SUC VIRTUAL», «CONSIGNACION
+     CORRESPONSAL CB») no dice quién pagó: cada pago así cuenta como de una persona distinta */
+  let quien = p => p.dat ? "d" + p.t4 : p.det && cmN(p.det) !== cmN(p.desc) ? cmN(p.det) : p.k;
+  let persona = J => new Set(J.map(j => quien(P[j]))).size;
   /* quien tiene varias facturas en Siigo por esa suma seguramente pagó esas, no esta */
   let deVarias = (J, v) => J.some(j => !P[j].dat && (S.siigo[P[j].d]?.clientes ?? []).some(c => c.n > 1 && igual(c.v, v) && turTok(c.nom).some(t => turTok(P[j].desc).includes(t))));
   let refs = f => cmN(f.sop).split(/[^A-Z0-9]+/).filter(x => x.length >= 4).length;
@@ -14345,7 +14351,7 @@ function turCruceTodo(S) {
   /* 3) pagos de un valor que no tiene ninguna factura del día: dos facturas del mismo apartamento que suman ese pago, o esos dos pagos iguales de origen */
   for (const d of dias) {
     let L = (FD[d] ?? []).filter(f => !f.pagos.length && !f.dat), H = deDia(d, p => !p.dat && !p.v0 && !L.some(f => igual(f.v, p.v))), O = H.map(i => [i]);
-    for (let a = 0; a < H.length; a++) for (let b = a + 1; b < H.length; b++) if (P[H[a]].desc === P[H[b]].desc) O.push([H[a], H[b]]);
+    for (let a = 0; a < H.length; a++) for (let b = a + 1; b < H.length; b++) if (quien(P[H[a]]) === quien(P[H[b]])) O.push([H[a], H[b]]);
     for (const J of O) { if (J.some(j => !libre[j])) continue; let tot = J.reduce((x, j) => x + P[j].v, 0), par = null;
       let Q = L.filter(f => !f.pagos.length && f.apto);
       for (let a = 0; a < Q.length && !par; a++) for (let b = a + 1; b < Q.length; b++) if (Q[a].apto === Q[b].apto && igual(Q[a].v + Q[b].v, tot)) { par = [Q[a], Q[b]]; break; }
@@ -14526,9 +14532,21 @@ function turNovs(R) {
     let hasta = turHasta(c.f), largo = !dat && hasta > turSum(c.f, 1), espera = largo && (!R.S.banco[hasta] || R.S.banco[hasta].parcial);
     /* antes de decir que no hay pago: ¿se subió completo el banco de esos días? ¿el pago de ese valor lo tomó otra factura? */
     let faltaBanco = dat ? [] : [c.f, turSum(c.f, 1)].filter(d => !R.S.banco[d] || R.S.banco[d].parcial);
-    let tomado = dat ? null : (turCruceTodo(R.S).F.find(g => g !== c && g.fac !== c.fac && g.pagos.some(p => !p.dat && Math.abs(p.v - c.v) < 1 && (p.d === c.f || p.d === turSum(c.f, 1) || p.d === turSum(c.f, -1)))) ?? null);
+    /* pagos del banco de ese mismo valor (en los días que se buscó) que no quedaron libres: se dice quién los tiene */
+    let T = turCruceTodo(R.S), ocupado = dat ? [] : T.P.map((p, i) => ({ p, i })).filter(({ p, i }) => !p.dat && (!T.libre[i] || p.v0 != null) && Math.abs((p.v0 ?? p.v) - c.v) < 1 && p.d >= turSum(c.f, -1) && p.d <= hasta);
+    let tomado = ocupado.map(({ p }) => {
+      let fs = [...new Set(p.usos.map(x => x.fac))].filter(x => x !== c.fac), g = fs.map(x => T.F.find(y => y.fac === x)).filter(Boolean), mano = p.usos.some(x => x.mano);
+      let cual = `hay una transferencia de ${turP(c.v)} del ${turFl(p.d)} (${turDetPago(p)})`;
+      if (p.pf) return turIdent({ c: p.pf }) ? `${cual}, pero quedó marcada como «No se sabe de quién es»${p.pf.por ? ` por ${p.pf.por}` : ""} en Ventas diarias del ${turFl(p.d)}. Si el comprobante del huésped es de esa transferencia, quite esa marca y se cruza sola.`
+        : `${cual}, pero quedó reservada como «Se factura después»${p.pf.por ? ` por ${p.pf.por}` : ""} en Ventas diarias del ${turFl(p.d)}. Si es de esta factura, quite esa reserva y se cruza sola.`;
+      if (!g.length) return null;
+      let aptos = [...new Set(g.map(y => y.apto).filter(Boolean))], quien = aptos.length === 1 ? `${g.map(y => y.fac).join(" y ")} del apartamento ${aptos[0]}` : g.map(y => `${y.fac}${y.apto ? ` del apartamento ${y.apto}` : ""}`).join(" y la ");
+      return mano ? `${cual}, pero se asignó a mano a la factura ${quien}${g.length > 1 || p.v0 != null ? " (cubre solo una parte)" : ""}. Si el comprobante del huésped es de esa transferencia, quite esa asignación en «Pagos asignados a mano» y se cruza sola.`
+        : g.length > 1 ? `${cual}, pero se repartió entre las facturas ${quien}, que suman ese valor. Si el comprobante del huésped es de esa transferencia, pulse «Elegir el pago» en esta factura y márquela; esas facturas quedan buscando su propio pago.`
+        : `${cual}, pero se cruzó con la factura ${quien}. Si el comprobante del huésped es de esa transferencia, pulse «Elegir el pago» en esta factura y márquela; la ${g[0].fac} queda buscando su propio pago.`;
+    }).filter(Boolean);
     if (faltaBanco.length) que = `${base}${c.sop ? ` con soporte ${c.sop}` : ""}, y todavía no se puede saber si el pago entró: el movimiento del banco del ${faltaBanco.map(turFl).join(" y del ")} ${faltaBanco.length > 1 ? "no están subidos completos" : "no está subido completo"} (falta o se consultó antes de terminar el día).`;
-    if (tomado) que += ` Ojo: hay una transferencia de ese mismo valor (${turP(c.v)}), pero se cruzó con la factura ${tomado.fac} del apartamento ${tomado.apto}. Si el comprobante del huésped es de esa transferencia, pulse «Elegir el pago» en esta factura y márquela; la ${tomado.fac} queda buscando su propio pago.`;
+    if (tomado.length) que = `${base}${c.sop ? ` con soporte ${c.sop}` : ""}. El pago sí está en el banco: ${tomado.join(" También ")}`;
     if (espera) que += ` Por el fin de semana o festivo el banco puede registrarlo hasta el ${turFl(hasta)}: suba el movimiento completo de ese día antes de resolverla.`;
     else if (largo) que += ` Por el fin de semana o festivo se buscó hasta el ${turFl(hasta)}.`;
     let pasos = dat ? [
@@ -14542,7 +14560,8 @@ function turNovs(R) {
       "Si el pago aparece otro día, escriba la fecha; si todavía no ha llegado, cóbrele hoy y anote cómo pagó."
     ];
     if (c.sug?.length) pasos.unshift(`Hay ${c.sug.length === 1 ? "un pago" : "pagos"} de ese mismo valor sin factura. Compare con el voucher o el comprobante y, si corresponde, pulse «Es este pago».`);
-    if (faltaBanco.length) pasos.unshift(`Descargue de Bancolombia el movimiento de la cuenta de manillas que cubra completo el ${faltaBanco.map(turFl).join(" y el ")} (consultado al día siguiente o después) y súbalo en «Subir reportes». Si la transferencia está, se cruza sola.`);
+    if (tomado.length) pasos.unshift("Compare el comprobante del huésped con la transferencia que se nombra arriba (fecha y valor) y haga lo que se indica ahí.");
+    else if (faltaBanco.length) pasos.unshift(`Descargue de Bancolombia el movimiento de la cuenta de manillas que cubra completo el ${faltaBanco.map(turFl).join(" y el ")} (consultado al día siguiente o después) y súbalo en «Subir reportes». Si la transferencia está, se cruza sola.`);
     pasos.push("Si pagó con otra tarjeta, con varios pagos o por un valor mayor, pulse «Elegir el pago» y márquelo.");
     N.push({ k: c.k, tipo: "Facturado sin pago", que, pasos, v: c.v, fact: c });
   }
