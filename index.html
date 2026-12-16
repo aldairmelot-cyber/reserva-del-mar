@@ -14316,13 +14316,13 @@ function turCruceTodo(S) {
     let tot = L.reduce((x, f) => x + f.v, 0), ds = [...new Set(L.flatMap(f => [f.f, ...lado(f), ...(f.dat ? [] : finde(f))]))];
     let C = ds.flatMap(d => deDia(d, p => p.dat === L[0].dat && igual(p.v, tot) && (!p.dat || p.t4 === L[0].t4)));
     if (!C.length) continue;
+    let peso = i => (L.some(f => f.f === P[i].d) ? 0 : 4) + (/^\d+$/.test(cmN(L[0].sop)) && /^PAGO QR/i.test(P[i].desc ?? "") ? 2 : 0) + (deOtro(P[i]) ? 1 : 0);
     /* un pago de otro día que también es del valor exacto de una factura de ese día, sin otro pago igual para ella: primero va la factura
        de su mismo día. Las del comprobante quedan sin pago y la novedad pide revisarlo (no se les busca otro pago suelto) */
     let rival = i => L.some(f => f.f === P[i].d) || P[i].dat ? null : (() => { let Q = (FD[P[i].d] ?? []).filter(f => !f.pagos.length && !f.dat && !L.includes(f) && igual(f.v, P[i].v)); return Q.length >= deDia(P[i].d, p => !p.dat && igual(p.v, P[i].v)).length ? Q[0] ?? null : null; })();
     let W = C.filter(i => !rival(i));
-    if (!W.length) { let i = C[0], q = rival(i); L.forEach(f => { f.disputa = { d: P[i].d, det: turDetPago(P[i]), v: P[i].v, fac: q.fac, facs: L.map(x => x.fac) }; }); continue; }
+    if (!W.length) { let i = C.sort((a, b) => peso(a) - peso(b) || a - b)[0], q = rival(i); L.forEach(f => { f.disputa = { d: P[i].d, det: turDetPago(P[i]), v: P[i].v, fac: q.fac, facs: L.map(x => x.fac) }; }); continue; }
     C = W;
-    let peso = i => (L.some(f => f.f === P[i].d) ? 0 : 4) + (/^\d+$/.test(cmN(L[0].sop)) && /^PAGO QR/i.test(P[i].desc ?? "") ? 2 : 0) + (deOtro(P[i]) ? 1 : 0);
     repartir([C.sort((a, b) => peso(a) - peso(b) || a - b)[0]], L, { porSop: !0 });
   }
   paso((f, p) => f.dat && p.dat && f.t4 && p.t4 === f.t4, hoy);
@@ -14529,7 +14529,7 @@ function turNovs(R) {
   /* 2) facturas sin pago */
   for (const c of R.sinPago) {
     if (!c.fac) { N.push({ k: c.k, tipo: "Facturado sin pago", que: `${c.nom} tiene ${c.n > 1 ? c.n + " facturas" : "una factura"} en Siigo por ${turP(c.v)} y no se encontró un pago de ese valor en el datáfono ni en el banco.`, pasos: ["Pida el voucher o el comprobante de la transferencia y revise si el pago se hizo por otro valor o en otro día.", "Si no pagó, cóbrele hoy mismo y escriba aquí cómo pagó."], v: c.v }); continue; }
-    let dat = /DAT[AÁ]FONO|TARJETA/i.test(c.medio), base = `La factura ${c.fac}${c.tv ? ` (${c.tv.toLowerCase()})` : ""} del apartamento ${c.apto} por ${turP(c.v)}, hecha por ${c.rec} el ${turFl(c.f)} a las ${c.h}, quedó registrada como «${c.medio}»${c.fr ? ` (${c.fr})` : ""}`;
+    let dat = /DAT[AÁ]FONO|TARJETA/i.test(c.medio), base = `La factura ${c.fac}${c.tv ? ` (${c.tv.toLowerCase()})` : ""}${c.apto ? ` del apartamento ${c.apto}` : ""} por ${turP(c.v)}, hecha por ${c.rec} el ${turFl(c.f)} a las ${c.h}, quedó registrada como «${c.medio}»${c.fr ? ` (${c.fr})` : ""}`;
     let que = dat ? `${base} con la tarjeta terminada en ${c.t4 || "(sin número)"}${c.sop ? ` y voucher ${c.sop}` : ""}, pero en Plink no hay ningún pago con esa tarjeta por ese valor (ni ese día, ni el anterior, ni el siguiente).`
       : `${base}${c.sop ? ` con soporte ${c.sop}` : ""}, pero en la cuenta de manillas no quedó ningún pago de ese valor sin asignar (ni sumando dos o tres pagos del día).`;
     let hasta = turHasta(c.f), largo = !dat && hasta > turSum(c.f, 1), espera = largo && (!R.S.banco[hasta] || R.S.banco[hasta].parcial);
@@ -14563,7 +14563,7 @@ function turNovs(R) {
     }
     if (c.disputa) {
       let q = c.disputa, otras = q.facs.filter(x => x !== c.fac);
-      que = `${base} con soporte ${c.sop}, el mismo comprobante de la ${otras.join(" y la ")}: juntas suman ${turP(q.v)}. En el banco hay una sola transferencia de ese valor, la del ${turFl(q.d)} (${q.det}), y quedó con la ${q.fac}, que es de ese mismo día y de ese valor. Revise la fecha del comprobante: las transferencias entre cuentas de Bancolombia normalmente quedan en el banco el mismo día, también en fin de semana.`;
+      que = `${base} con soporte ${c.sop}, el mismo comprobante de la ${otras.join(" y la ")}: juntas suman ${turP(q.v)}. En el banco no hay un pago libre de ese valor: el del ${turFl(q.d)} (${q.det}) quedó con la ${q.fac}, que es de ese mismo día y por ese mismo valor. Revise la fecha del comprobante: las transferencias entre cuentas de Bancolombia normalmente quedan en el banco el mismo día, también en fin de semana.`;
     } else if (espera) que += ` Por el fin de semana o festivo el banco puede registrarlo hasta el ${turFl(hasta)}: suba el movimiento completo de ese día antes de resolverla.`;
     else if (largo && !ajenas.length) que += ` Por el fin de semana o festivo se buscó hasta el ${turFl(hasta)}.`;
     let pasos = dat ? [
@@ -14577,7 +14577,7 @@ function turNovs(R) {
       "Si el pago aparece otro día, escriba la fecha; si todavía no ha llegado, cóbrele hoy y anote cómo pagó."
     ];
     if (c.sug?.length) pasos.unshift(`Hay ${c.sug.length === 1 ? "un pago" : "pagos"} de ese mismo valor sin factura. Compare con el voucher o el comprobante y, si corresponde, pulse «Es este pago».`);
-    if (tomado.length) pasos.unshift("Compare el comprobante del huésped con la transferencia que se nombra arriba (fecha y valor) y haga lo que se indica ahí.");
+    if (tomado.length && !c.disputa) pasos.unshift("Compare el comprobante del huésped con la transferencia que se nombra arriba (fecha y valor) y haga lo que se indica ahí.");
     else if (faltaBanco.length) pasos.unshift(`Descargue de Bancolombia el movimiento de la cuenta de manillas que cubra completo el ${faltaBanco.map(turFl).join(" y el ")} (consultado al día siguiente o después) y súbalo en «Subir reportes». Si la transferencia está, se cruza sola.`);
     if (!dat) pasos.push("Si el comprobante existe pero la plata no entró, pulse «El pago no entró (posible fraude)»: el día cuadra y el caso queda en seguimiento hasta que se resuelva.");
     pasos.push("Si pagó con otra tarjeta, con varios pagos o por un valor mayor, pulse «Elegir el pago» y márquelo.");
