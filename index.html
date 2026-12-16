@@ -14561,7 +14561,7 @@ function turNovs(R) {
       que += ` Ojo: ${ajenas.join("; y ")}.` + (tarde.length ? ` Después entró ${tarde.map(p => `otro pago de ese valor sin factura el ${turFl(p.d)} (${turDetPago(p)})`).join(" y ")}: compárelo con el comprobante.` : ult ? ` No hay otro pago por transferencia de ese valor sin factura en el banco hasta el ${turFl(ult)}.` : "");
     }
     if (espera) que += ` Por el fin de semana o festivo el banco puede registrarlo hasta el ${turFl(hasta)}: suba el movimiento completo de ese día antes de resolverla.`;
-    else if (largo) que += ` Por el fin de semana o festivo se buscó hasta el ${turFl(hasta)}.`;
+    else if (largo && !ajenas.length) que += ` Por el fin de semana o festivo se buscó hasta el ${turFl(hasta)}.`;
     let pasos = dat ? [
       `Busque el voucher ${c.sop || ""} en el cierre del datáfono y compare los 4 últimos dígitos y el valor.`.replace(/\s+/g, " "),
       "Si en la auditoría quedó mal escrita la tarjeta o el valor, corríjala en el software de manillas y vuelva a subir la auditoría.",
