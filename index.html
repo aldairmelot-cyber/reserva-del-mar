@@ -14128,6 +14128,7 @@ function PolSeccion({ vista, ses, notificar, entidad, soloLectura }) {
 /* =================== Turismo · Ventas diarias (recepción) ===================
    Cada día recepción sube los tres reportes y la app cruza:
    - Siigo "Ventas por cliente" de UN día (lo facturado)          → tur_siigo/<fecha>
+   - Notas crédito registradas en el día de la nota               → tur_dia/<fecha>.nc
    - Plink "Reporte Conciliar" (pagos con tarjeta; puede traer varios días) → tur_plink/<fecha de la transacción>
    - Movimientos de Bancolombia de la cuenta de manillas (PDF)     → tur_banco/<fecha>
    Lo facturado del día se compara con lo pagado (tarjeta según Plink + QR, Nequi y transferencias según el banco),
@@ -14254,7 +14255,8 @@ function turCerca(p, f) { let a = turMin(p), b = String(f.h ?? "").match(/^(\d{1
 function turCruceTodo(S) {
   let ya = turCruceCache.get(S); if (ya) return ya;
   let dias = [...new Set([...Object.keys(S.aud ?? {}), ...Object.keys(S.dia ?? {}), ...Object.keys(S.plink), ...Object.keys(S.banco)])].sort();
-  let F = dias.flatMap(d => turFacsDia(d, S).filter(x => x.v > 0).map(x => ({ ...x, k: "f|" + x.fac, dat: /DAT[AÁ]FONO|TARJETA/i.test(x.medio), pagos: [] })));
+  let NCf = {}; turNCs(S).filter(turNCbaja).forEach(n => (NCf[n.fac] ??= []).push(n));
+  let F = dias.flatMap(d => turFacsDia(d, S).map(x => NCf[x.fac] ? { ...x, vb: x.v, nc: NCf[x.fac], v: cmR(x.v - NCf[x.fac].reduce((a, n) => a + n.v, 0)) } : x).filter(x => x.v > 0).map(x => ({ ...x, k: "f|" + x.fac, dat: /DAT[AÁ]FONO|TARJETA/i.test(x.medio), pagos: [] })));
   let P = dias.flatMap(d => [
     ...(S.plink[d]?.tx ?? []).filter(t => t.v > 0).map(t => ({ k: `d|${t.aut}|${t.tarj}|${t.v}`, d, dat: !0, t4: String(t.tarj ?? "").slice(-4), aut: t.aut, term: String(t.term ?? "").replace(/^0+/, ""), tt: t.tt, fr: t.fr, fc: t.fc, medio: "Datáfono " + t.fr, det: `tarjeta ··${String(t.tarj ?? "").slice(-4)} · aut. ${t.aut}`, v: t.v })),
     ...(S.banco[d]?.movs ?? []).map((m, i) => ({ ...m, i, t: cmTipoMov(m.d, m.v) })).filter(m => m.t === "dir" && m.v > 0).map(m => ({ k: `b|${m.d}|${m.v}|${m.i}`, d, dat: !1, desc: m.d, medio: cmCanal(m.d), det: cmPagador([0, m.d, "", m.ref]), v: m.v }))]);
@@ -14437,6 +14439,18 @@ function turFacsDia(d, S) {
   for (const x of S.dia?.[d]?.extra ?? []) M.has(x.fac) || M.set(x.fac, { ...x, f: d, h: x.h || "", rec: x.por || "", medio: x.tipo === "Factura anulada" ? "Anulada" : x.medio, extra: !0 });
   return [...M.values()];
 }
+/* notas crédito (pedido del usuario, 21-dic-2026; casos NC 2-67 RDM30012 y NC 2-69 RDM30215).
+   tur_dia/<fecha de la nota>.nc = [{ nc, fac, ff (día de la factura), v, motivo, pago, por, fecha }].
+   Siigo «Ventas por cliente» resta la nota el día de la nota: el cliente sale en negativo, o en cero si la nota es del mismo día de la factura.
+   pago "si": el cliente ya había pagado la factura completa (queda saldo a favor o se le devuelve) y la factura se cruza por su valor completo;
+   si no, la factura se cruza por lo que le queda después de la nota (y si queda en cero, no espera pago). */
+var TUR_NC_MOT = ["Anulación total de la factura", "Se facturó de más (cantidad o valor)", "Otra"];
+var turNCs = S => Object.entries(S.dia ?? {}).flatMap(([d, x]) => (x?.nc ?? []).map(n => ({ ...n, d })));
+var turNCbaja = n => n.pago !== "si";
+/* lo facturado del día como lo muestra Siigo: facturas de las auditorías y las registradas, menos las notas crédito con fecha de ese día */
+var turTotAud = (d, S) => cmR(turFacsDia(d, S).reduce((a, f) => a + (f.v || 0), 0) - turNCs(S).filter(n => n.d === d).reduce((a, n) => a + n.v, 0));
+/* lo que las notas crédito de otro día cambian en el cuadre del día (se resta de la diferencia) */
+var turNCaj = (D, S) => cmR(turNCs(S).reduce((a, n) => a + (turNCbaja(n) ? (n.ff === D && n.d !== D ? n.v : 0) - (n.d === D && n.ff !== D ? n.v : 0) : n.d === D ? -n.v : 0), 0));
 /* qué se vendió en cada factura: de la auditoría (concepto), de la factura registrada a mano (tipo)
    o lo que confirmó recepción (tur_dia/<fecha>.tipos[factura]); null si no se puede saber */
 var TUR_TIPOS_VENTA = ["Manilla azul", "Sobrecupo", "Manilla blanca de goma (propietario)", "Manilla de invitado de propietario", "Alquiler BBQ", "Reposición de manilla", "Otra"];
@@ -14474,7 +14488,7 @@ function turHuecos(D, S) {
 /* cruce de un día */
 function turCalcular(D, S) {
   let s = S.siigo[D] ?? null, b = S.banco[D] ?? null, ptx = S.plink[D]?.tx ?? [], tieneP = !!S.plink[D];
-  let C = (s?.clientes ?? []).map(c => ({ k: `c|${c.id}|${c.v}`, nom: c.nom, id: c.id, n: c.n, v: c.v, pagos: [] }));
+  let C = (s?.clientes ?? []).filter(c => c.v > 0).map(c => ({ k: `c|${c.id}|${c.v}`, nom: c.nom, id: c.id, n: c.n, v: c.v, pagos: [] }));
   let movs = (b?.movs ?? []).map((m, i) => ({ ...m, i, t: cmTipoMov(m.d, m.v) }));
   let P = [...ptx.filter(t => t.v > 0).map(t => ({ k: `d|${t.aut}|${t.tarj}|${t.v}`, d: D, dat: !0, t4: String(t.tarj ?? "").slice(-4), aut: t.aut, term: String(t.term ?? "").replace(/^0+/, ""), tt: t.tt, fr: t.fr, fc: t.fc, medio: "Datáfono " + t.fr, det: `${t.tt || ""} ${t.tarj ? "··" + String(t.tarj).slice(-4) : ""} · aut. ${t.aut}`.trim(), v: t.v })),
     ...movs.filter(m => m.t === "dir" && m.v > 0).map(m => ({ k: `b|${m.d}|${m.v}|${m.i}`, d: D, dat: !1, desc: m.d, medio: cmCanal(m.d), det: cmPagador([0, m.d, "", m.ref]), nom: m.d, v: m.v }))];
@@ -14488,7 +14502,7 @@ function turCalcular(D, S) {
   let sinPago = C.filter(c => !c.pagos.length), sinFact = P.filter((p, i) => libre[i]);
   let A = S.aud?.[D] || S.dia?.[D]?.extra?.length ? turCruceAud(D, S) : null, huecos = A ? turHuecos(D, S) : [];
   if (A) { sinPago = A.sinPago; sinFact = A.sinFact; }
-  let totAud = A ? cmR(A.F.reduce((x, f) => x + f.v, 0)) : null;
+  let totAud = A ? turTotAud(D, S) : null, ncAj = turNCaj(D, S), ncs = turNCs(S).filter(n => n.d === D);
   let fact = s?.total ?? totAud ?? 0, dat = ptx.reduce((x, t) => x + t.v, 0), dir = movs.filter(m => m.t === "dir").reduce((x, m) => x + m.v, 0);
   /* abonos del datáfono que llegaron ese día vs. el neto de Plink con esa fecha de abono */
   let canje = Object.values(S.plink).flatMap(d => d.tx ?? []).filter(t => t.fc === D), fr = {};
@@ -14499,7 +14513,7 @@ function turCalcular(D, S) {
   let deDias = Object.entries(canje.reduce((o, t) => (o[t.ft] = (o[t.ft] ?? 0) + t.neto, o), {})).sort().map(([f, neto]) => ({ f, neto }));
   let llega = Object.values(ptx.reduce((o, t) => { let x = (o[t.fc] ??= { fc: t.fc, v: 0, neto: 0, n: 0 }); x.v += t.v; x.neto += t.neto; x.n++; return o; }, {})).filter(x => x.fc).sort((a, b) => a.fc.localeCompare(b.fc));
   for (const x of llega) { let B = S.banco[x.fc]; if (!B || B.parcial) continue; let q = Object.values(S.plink).flatMap(d => d.tx ?? []).filter(t => t.fc === x.fc).reduce((a, t) => a + t.neto, 0), bb = B.movs.filter(m => cmTipoMov(m.d, m.v) === "dat").reduce((a, m) => a + m.v, 0); x.est = Math.abs(q - bb) < 1 ? "ok" : "dif"; }
-  return { D, S, s, b, tieneP, C, P, A, totAud, sinPago, sinFact, fact, dat, dir, pag: dat + dir, huecos, extra: S.dia?.[D]?.extra ?? [], ajenos: S.plink[D]?.ajenos ?? [], llega, deDias, cruce: A?.cruce ?? 0, dif: cmR(fact - dat - dir - (A?.cruce ?? 0)), abonos, otros, ntx: ptx.length };
+  return { D, S, s, b, tieneP, C, P, A, totAud, sinPago, sinFact, fact, dat, dir, pag: dat + dir, huecos, extra: S.dia?.[D]?.extra ?? [], ajenos: S.plink[D]?.ajenos ?? [], llega, deDias, cruce: A?.cruce ?? 0, ncAj, ncs, dif: cmR(fact - dat - dir - (A?.cruce ?? 0) - ncAj), abonos, otros, ntx: ptx.length };
 }
 /* novedades del día, cada una con qué pasó y cómo se soluciona, en palabras de recepción */
 var turFc = f => f ? `${turFl(f)}` : "";
@@ -14508,8 +14522,21 @@ function turNovs(R) {
   let txtPago = p => p.v0 ? `un sobrante de ${turP(p.v)} del pago de ${turP(p.v0)} (${p.dat ? `tarjeta terminada en ${p.t4}, autorización ${p.aut}` : `«${p.desc}»`})` : p.dat
     ? `un pago con tarjeta ${String(p.tt || "").toLowerCase()} ${p.fr || ""} terminada en ${p.t4} por ${turP(p.v)} (autorización ${p.aut}${p.term ? `, datáfono ${p.term}` : ""})`.replace(/\s+/g, " ")
     : `un pago por ${p.medio} de ${turP(p.v)} (en el banco aparece como «${p.desc}»)`;
+  /* 1a) notas crédito que Siigo trae este día (cliente en negativo) y no se han registrado */
+  let ncLibres = (R.ncs ?? []).map(n => n.v), negSin = 0;
+  for (const c of (R.s?.clientes ?? []).filter(c => c.v < 0)) {
+    let i = ncLibres.findIndex(v => Math.abs(v + c.v) < 1); if (i >= 0) { ncLibres.splice(i, 1); continue; }
+    negSin += c.v;
+    N.push({ k: `nc|${D}|${c.id}|${c.v}`, tipo: "Nota crédito sin registrar", v: c.v, ncPre: { v: String(Math.round(-c.v)), fn: D },
+      que: `En Siigo, ${c.nom} (${c.id}) aparece en negativo, ${turP(c.v)}: este día se le hizo una nota crédito a una factura de otro día (si la factura fuera de este mismo día, Siigo mostraría la venta ya restada). Mientras la app no sepa de qué factura es, el día no cuadra.`,
+      pasos: [`Busque en Siigo la nota crédito de ${c.nom} de este día y ábrala en PDF.`,
+        "Pulse «Registrar nota crédito» y copie del PDF: el número de la nota (ej.: 2-69), la factura («Factura de Venta», ej.: RDM-30215) y el valor total.",
+        "Elija el motivo (anulación total o se facturó de más) y diga si el cliente ya había pagado la factura completa: si sí, queda como saldo a favor del cliente; si pagó solo lo que quedó, la factura se cruza por ese valor.",
+        "Si la factura no sale en las auditorías (invitado, manilla blanca de goma o sobrecupo), regístrela primero en «Facturas fuera del software de manillas» del día en que se hizo, con su valor completo.",
+        "Al registrar la nota, el día cuadra y esta novedad desaparece sola."] });
+  }
   /* 1) las auditorías no suman lo que Siigo: falta un turno o hay facturas que no están en el software de manillas */
-  if (R.s && R.totAud != null && Math.abs(R.s.total - R.totAud) >= 1) {
+  if (R.s && R.totAud != null && Math.abs(R.s.total - R.totAud) >= 1 && Math.abs(R.s.total - R.totAud - negSin) >= 1) {
     let dif = cmR(R.s.total - R.totAud), cand = (R.s.clientes ?? []).filter(c => Math.abs(c.v - dif) < 1);
     let igual = dif > 0 ? pagosSueltos.find(p => Math.abs(p.v - dif) < 1) : null;
     let quien = [...new Set((R.A?.F ?? []).filter(f => !f.extra).map(f => f.rec))].join(", ");
@@ -14526,15 +14553,15 @@ function turNovs(R) {
       cand.length ? `Si ya están todas, busque en Siigo la factura de ${cand.map(c => c.nom).join(" o ")} y revise por qué no quedó en el software de manillas.` : `Si ya están todas, busque en Siigo las facturas del día por ${turP(dif)} que no estén en el software de manillas.`,
       igual ? `Confirme que esa factura se pagó con la tarjeta terminada en ${igual.t4 ?? ""} (voucher con autorización ${igual.aut ?? ""}).` : "Confirme cómo se pagó esa factura (voucher o comprobante de transferencia).",
       "Cuando suba la auditoría que faltaba, esta novedad desaparece sola."
-    ] : ["Vuelva a sacar el reporte de Siigo del día cuando el día haya terminado y súbalo de nuevo.", "Si sigue la diferencia, revise en Siigo qué facturas del software de manillas no se enviaron."];
-    N.push({ k: `s|${D}|${R.s.total}|${R.totAud}`, tipo: dif > 0 ? "Falta una auditoría o una factura" : "Siigo tiene menos que las auditorías", que, pasos, v: dif, pago: igual });
+    ] : [`Si este día se hizo una nota crédito (factura anulada o facturada de más), pulse «Registrar nota crédito» y llénela con los datos del PDF de la nota.${Math.round(-dif) % 60400 === 0 ? ` La diferencia equivale a ${Math.round(-dif) / 60400} ${-dif === 60400 ? "manilla" : "manillas"}.` : ""}`, "Si no hubo nota crédito, vuelva a sacar el reporte de Siigo del día cuando el día haya terminado y súbalo de nuevo.", "Si sigue la diferencia, revise en Siigo qué facturas del software de manillas no se enviaron."];
+    N.push({ k: `s|${D}|${R.s.total}|${R.totAud}`, tipo: dif > 0 ? "Falta una auditoría o una factura" : "Siigo tiene menos que las auditorías", que, pasos, v: dif, pago: igual, ...(dif < 0 ? { ncPre: { v: String(Math.round(-dif)), fn: D } } : {}) });
   }
   /* 1b) números de factura que no están en ninguna auditoría: goma blanca, sobrecupo, anulada o un turno sin subir */
-  for (const x of R.huecos ?? []) N.push({ k: "h|" + x.fac, hueco: x.fac, tipo: "Factura que no está en las auditorías", v: 0,
+  for (const x of R.huecos ?? []) N.push({ k: "h|" + x.fac, hueco: x.fac, ncPre: { fac: x.fac, fn: D }, tipo: "Factura que no está en las auditorías", v: 0,
     que: `En las auditorías subidas pasa de la factura ${x.antes.fac} (${turFl(x.antes.f)} ${x.antes.h}, ${x.antes.rec}) a la ${x.despues.fac} (${turFl(x.despues.f)} ${x.despues.h}, ${x.despues.rec}): falta la ${x.fac}. Puede ser de un invitado de propietario, una manilla blanca de goma o un sobrecupo (se facturan directo y el software de manillas no los muestra), una factura anulada, o una factura de un turno cuya auditoría no se subió.`,
     pasos: [`Busque la factura ${x.fac} en Siigo.`,
       "Si es de un invitado de propietario, una manilla blanca de goma o un sobrecupo, regístrela abajo en «Facturas fuera del software de manillas» con el valor, cómo pagó y los 4 últimos dígitos de la tarjeta o el soporte de la transferencia. Así la app la cruza con el pago.",
-      "Si fue anulada, regístrela como «Factura anulada».",
+      "Si fue anulada, mire si tiene nota crédito. Con nota crédito: regístrela con su tipo real y su valor completo, y después pulse «Registrar nota crédito» (la nota es la que la deja en cero). Sin nota crédito: regístrela como «Factura anulada».",
       "Si es de otro turno, suba la auditoría de ese turno.",
       "Al registrarla o subir la auditoría, esta novedad desaparece sola."] });
   /* 1c) facturas que no se sabe qué vendieron: recepción lo revisa y lo confirma */
@@ -14597,7 +14624,8 @@ function turNovs(R) {
     else if (faltaBanco.length) pasos.unshift(`Descargue de Bancolombia el movimiento de la cuenta de manillas que cubra completo el ${faltaBanco.map(turFl).join(" y el ")} (consultado al día siguiente o después) y súbalo en «Subir reportes». Si la transferencia está, se cruza sola.`);
     if (!dat) pasos.push("Si el comprobante existe pero la plata no entró, pulse «El pago no entró (posible fraude)»: el día cuadra y el caso queda en seguimiento hasta que se resuelva.");
     pasos.push("Si pagó con otra tarjeta, con varios pagos o por un valor mayor, pulse «Elegir el pago» y márquelo.");
-    N.push({ k: c.k, tipo: "Facturado sin pago", que, pasos, v: c.v, fact: c });
+    if (c.fac) pasos.push(c.nc ? `Esta factura ya tiene nota crédito (${c.nc.map(n => `${n.nc} por ${turP(n.v)}`).join(", ")}): se cruza por lo que queda, ${turP(c.v)}.` : "Si a esta factura se le hizo una nota crédito (se anuló o se facturó de más), pulse «Tiene nota crédito» y regístrela con los datos del PDF: la app la cruza por lo que queda.");
+    N.push({ k: c.k, tipo: "Facturado sin pago", que, pasos, v: c.v, fact: c, ...(c.fac ? { ncPre: { fac: c.fac, fn: D } } : {}) });
   }
   /* 3) pagos sin factura */
   for (const p of pagosSueltos) {
@@ -14647,15 +14675,17 @@ var TUR_PART = {
   siigo: ["Siigo frente a las auditorías", 1, "Subir la auditoría que falta o registrar la factura fuera del software."],
   facotro: ["Facturas del mes pagadas en otro mes", 1, "Ninguna: es diferencia de corte."],
   pagotro: ["Pagos del mes facturados en otro mes", -1, "Ninguna: es diferencia de corte."],
+  ncfavor: ["Notas crédito con saldo a favor del cliente", -1, "El cliente ya había pagado: devolverle el dinero o aplicarlo a otra compra, con soporte."],
+  ncfac: ["Facturas del mes con nota crédito en otro mes", 1, "Ninguna: es diferencia de corte."],
+  ncmes: ["Notas crédito del mes de facturas de otro mes", -1, "Ninguna: es diferencia de corte."],
   sinaud: ["Días sin auditoría (sin cruzar)", 1, "Subir las auditorías y el reporte de Siigo de esos días."]
 };
 function turPartidas(S, mes) {
   let { F, P, libre, porFact } = turCruceTodo(S), en = f => String(f).slice(0, 7) === mes, L = [], pone = (t, d, det, v, x) => { v = cmR(v); Math.abs(v) >= 1 && L.push({ t, d, det, v, s: TUR_PART[t][1], ...x }); };
-  let dias = [...new Set([...Object.keys(S.aud), ...Object.keys(S.siigo), ...Object.keys(S.plink), ...Object.keys(S.banco), ...Object.keys(S.dia)])].filter(en).sort(), conAud = d => F.some(f => f.f === d), fact = 0, pag = 0;
-  let audDe = {}; F.forEach(f => { audDe[f.f] = (audDe[f.f] ?? 0) + f.v; });
+  let dias = [...new Set([...Object.keys(S.aud), ...Object.keys(S.siigo), ...Object.keys(S.plink), ...Object.keys(S.banco), ...Object.keys(S.dia)])].filter(en).sort(), conAud = d => F.some(f => f.f === d) || turFacsDia(d, S).length > 0, fact = 0, pag = 0;
   let libreDe = {}; P.forEach((p, i) => { if (libre[i]) (libreDe[p.d] ??= []).push(p); });
   for (const d of dias) {
-    let si = S.siigo[d]?.total, au = audDe[d] ?? 0; fact += si ?? au;
+    let si = S.siigo[d]?.total, au = turTotAud(d, S); fact += si ?? au;
     pag += (S.plink[d]?.tx ?? []).reduce((a, t) => a + t.v, 0) + (S.banco[d]?.movs ?? []).filter(m => cmTipoMov(m.d, m.v) === "dir").reduce((a, m) => a + m.v, 0);
     let lib = libreDe[d] ?? [];
     if (!conAud(d)) { let v = (si ?? 0) - lib.reduce((a, p) => a + p.v, 0); pone("sinaud", d, `${si == null ? "Sin reporte de Siigo" : "Facturado en Siigo " + turP(si)}; pagos sin cruzar ${turP(lib.reduce((a, p) => a + p.v, 0))}`, v); continue; }
@@ -14663,6 +14693,12 @@ function turPartidas(S, mes) {
     lib.forEach(p => pone("libre", d, turDetPago(p) + (p.v0 ? ` (sobrante de ${turP(p.v0)})` : ""), p.v));
   }
   porFact.filter(x => en(x.d)).forEach(x => pone(turIdent(x) ? "ident" : "porfact", x.d, turDetPago(x.p) + (x.c.nota ? " · " + x.c.nota : "") + (x.espera ? ` · factura ${x.espera.fac}, falta en las auditorías` : ""), x.p.v));
+  for (const n of turNCs(S)) {
+    let q = `Nota ${n.nc} · factura ${n.fac}${n.motivo ? " · " + n.motivo.toLowerCase() : ""}`;
+    if (!turNCbaja(n)) { en(n.d) && pone("ncfavor", n.d, q, n.v); continue; }
+    if (en(n.ff) && !en(n.d)) pone("ncfac", n.ff, `${q} · nota del ${cmFd(n.d)}`, n.v);
+    else if (en(n.d) && !en(n.ff)) pone("ncmes", n.d, `${q} · factura del ${cmFd(n.ff)}`, n.v);
+  }
   for (const f of F) {
     let q = `${f.fac}${f.apto ? " · " + f.apto : ""}${f.sop ? " · soporte " + f.sop : ""}`;
     if (!f.pagos.length) { en(f.f) && pone(f.recl ? "fraude" : "sinpago", f.f, f.recl ? `${q} · ${turReclEst(f.recl)}` : q, f.v); continue; }
@@ -14721,7 +14757,8 @@ function TurPantalla({ ses, notificar }) {
   let [exErr, setExErr] = Ve.useState(null), [exOk, setExOk] = Ve.useState(""), [exEd, setExEd] = Ve.useState(null);
   Ve.useEffect(() => { setExErr(null); setExOk(""); setExEd(null); setEx(x => ({ ...x, fac: "", apto: "", v: "", t4: "", sop: "" })); }, [D]);
   let [asg, setAsg] = Ve.useState(null), [numPf, setNumPf] = Ve.useState({});
-  Ve.useEffect(() => { setAsg(null); }, [D]);
+  let [ncF, setNcF] = Ve.useState(null), [ncErr, setNcErr] = Ve.useState("");
+  Ve.useEffect(() => { setAsg(null); setNcF(null); setNcErr(""); }, [D]);
   let leer = async () => { let X = await turLeerTodo(ses); setS(X); return X; };
   Ve.useEffect(() => { leer().then(X => { let p = turPend(X); setD(p[0] ?? turSum(turHoy(), -1)); }).catch(e => notificar("error", "No se pudo leer la información: " + (e?.message ?? e))); }, [ses]);
   Ve.useEffect(() => { D && S && setNotas(JSON.parse(JSON.stringify(S.dia[D]?.notas ?? {}))); }, [D, S && S.dia[D]]);
@@ -14789,6 +14826,37 @@ function TurPantalla({ ses, notificar }) {
     if (fac) (C[x.fecha] ??= {}).pagosDe = { ...(C[x.fecha].pagosDe ?? S.dia[x.fecha]?.pagosDe ?? {}), [fac]: { pagos: [{ k: p.k, d: p.d, v, det: turDetPago(p) }], por, fecha: ahora } };
     return C;
   };
+  /* notas crédito: formulario (se abre también desde las novedades con los datos que ya se saben) */
+  let irNC = pre => { setNcErr(""); setNcF({ nc: "", fac: "", v: "", motivo: TUR_NC_MOT[0], pago: "no", fn: D, ff: "", ed: null, ...pre }); setTimeout(() => document.getElementById("tur-nc")?.scrollIntoView({ behavior: "smooth" }), 50); };
+  let ncFactura = fac => { for (const d of [...new Set([...Object.keys(S.aud ?? {}), ...Object.keys(S.dia ?? {})])].sort()) { let f = turFacsDia(d, S).find(y => y.fac === fac); if (f) return { ...f, f: d }; } return null; };
+  let ncFac = x => String(x ?? "").trim().toUpperCase().replace(/[\s-]+/g, "");
+  let guardarNC = async () => {
+    let x = ncF, num = String(x.nc).trim().toUpperCase().replace(/\s+/g, "").replace(/^N\.?C\.?-?/, ""), fac = ncFac(x.fac), v = Math.round(+String(x.v).replace(/[^\d]/g, "")), fn = x.fn;
+    let mal = m => setNcErr("No se registró. " + m);
+    if (!/^[A-Z0-9][A-Z0-9-]*$/.test(num)) return mal("Escriba el número de la nota como sale en el PDF (ej.: 2-69).");
+    if (!turNumFac(fac)) return mal("Escriba la factura que dice la nota en «Factura de Venta» (ej.: RDM-30215).");
+    if (!(v > 0)) return mal("Falta el valor total de la nota.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fn ?? "") || fn > hoy) return mal("Revise la fecha de la nota (en el PDF: «Fecha Nota Crédito»).");
+    if (S.dia[fn]?.cierre) return mal(`El ${turFl(fn)} ya está verificado: pida que lo reabran para registrar la nota ese día.`);
+    let otras = turNCs(S).filter(n => !(x.ed && n.d === x.ed.d && n.nc === x.ed.nc));
+    if (otras.some(n => n.nc === num)) return mal(`La nota ${num} ya está registrada.`);
+    let fa = ncFactura(fac), ff = fa ? fa.f : x.ff;
+    if (fa?.extra && fa.tipo === "Factura anulada") return mal(`La ${fac} está registrada como «Factura anulada» (en $ 0) el ${turFl(fa.f)}. En «Facturas fuera del software de manillas» de ese día, cámbiela a su tipo real con su valor completo; la que la anula es esta nota crédito.`);
+    if (!fa) {
+      if (!ff) return mal(`La ${fac} no está en las auditorías ni en las facturas registradas. Escriba la fecha de la factura (en el PDF: «Generación»).`);
+      if (S.aud?.[ff] || S.dia[ff]?.extra?.length) return mal(`La ${fac} no está en las auditorías del ${turFl(ff)} ni en sus facturas registradas. Si es de invitado, manilla blanca de goma o sobrecupo, regístrela primero en «Facturas fuera del software de manillas» de ese día con su valor completo.`);
+    }
+    if (ff > fn) return mal("La factura no puede ser posterior a la nota crédito.");
+    if (fa) { let resto = cmR(fa.v - otras.filter(n => n.fac === fac).reduce((a, n) => a + n.v, 0)); if (v > resto + 0.5) return mal(`La nota (${turP(v)}) es mayor que lo que queda de la ${fac} (${turP(resto)}).`); }
+    let q = cxQuien(), nueva = { nc: num, fac, ff, v, motivo: x.motivo, pago: x.pago, por: q.nombre || q.email, fecha: new Date().toISOString() }, C = {};
+    if (x.ed) C[x.ed.d] = { nc: (S.dia[x.ed.d]?.nc ?? []).filter(n => n.nc !== x.ed.nc) };
+    C[fn] = { nc: [...(C[fn]?.nc ?? S.dia[fn]?.nc ?? []), nueva] };
+    setOc("nc"); setNcErr("");
+    try { await guardarEn(C); setNcF(null); notificar("ok", `Nota crédito ${num} registrada: la ${fac} ${turNCbaja(nueva) ? (fa && cmR(fa.v - otras.filter(n => n.fac === fac).reduce((a, n) => a + n.v, 0) - v) < 1 ? "queda en $ 0 y no espera pago" : "se cruza por lo que le queda") : "se cruza por su valor completo y el valor de la nota queda como saldo a favor del cliente"}.`); }
+    catch (e) { setNcErr("No se pudo guardar: " + (e?.message ?? e)); }
+    setOc("");
+  };
+  let quitarNC = async n => { setOc("nc"); try { await guardarEn({ [n.d]: { nc: (S.dia[n.d]?.nc ?? []).filter(y => y.nc !== n.nc) } }); notificar("ok", `Se quitó la nota ${n.nc}.`); } catch (e) { notificar("error", "No se pudo: " + (e?.message ?? e)); } setOc(""); };
   let correr = async (f, ok) => { setOc("cruce"); try { await f(cxQuien()); setAsg(null); notificar("ok", ok); } catch (e) { notificar("error", "No se guardó: " + (e?.message ?? e)); } setOc(""); };
   let camposPf = (v, fijo) => h("div", { style: { borderTop: "1px solid var(--linea)", marginTop: 8, paddingTop: 8 } },
     !fijo && h("label", { style: { display: "flex", gap: 8, alignItems: "center", fontWeight: 600 } }, h("input", { type: "checkbox", checked: !!asg.pf?.on, onChange: e => setAsg({ ...asg, pf: e.target.checked ? pfNuevo(v) : null }) }), `Los ${turP(v)} que sobran se facturan después`),
@@ -14935,6 +15003,8 @@ function TurPantalla({ ses, notificar }) {
          ...(R.A?.despues ?? []).map(p => [`(+) Pago de este día que es de la factura ${p.fac}${p.tv ? " · " + p.tv : ""} del ${turFl(p.ff)} (${p.dat ? "tarjeta ··" + p.t4 : p.medio})`, p.v]),
          ...(R.A?.recl ?? []).map(f => [`(−) Factura ${f.fac}: el pago no entró, posible fraude (${turReclEst(f.recl).toLowerCase()})`, -f.v]),
          ...(R.A?.porFact ?? []).map(x => [`(+) Pago de este día ${turIdent(x) ? "por identificar" : "por facturar el " + turFl(x.c.fecha)}${x.espera ? ` (factura ${x.espera.fac})` : ""}: ${turDetPago(x.p)}`, x.p.v]),
+         ...turNCs(S).filter(n => turNCbaja(n) ? (n.ff === D) !== (n.d === D) : n.d === D).map(n => !turNCbaja(n) ? [`(+) Nota crédito ${n.nc} de este día a la factura ${n.fac}: el cliente ya la había pagado completa (saldo a favor del cliente)`, n.v]
+           : n.ff === D ? [`(−) Nota crédito ${n.nc} del ${turFl(n.d)} a la factura ${n.fac} de este día: ese valor ya no se cobra`, -n.v] : [`(+) Nota crédito ${n.nc} de este día a la factura ${n.fac} del ${turFl(n.ff)}: Siigo la resta hoy`, n.v]),
          ["= Diferencia", R.dif, !0]].map(([t, v, b], i) => h("tr", { key: i }, h("td", null, b ? h("b", null, t) : t), h("td", num, b ? h("b", null, turP(v)) : turP(v)))))),
       Math.abs(R.dif) >= 1 && h("p", { style: { marginBottom: 0 } }, R.dif > 0 ? "Hay facturas sin su pago" : "Entró plata que no tiene factura", ": la explicación de cada caso está en las novedades del día."),
       Math.abs(R.dif) < 1 && h("p", { className: "tenue", style: { marginBottom: 0 } }, (R.A?.recl ?? []).length ? `Cuadra, pero ${turP(R.A.recl.reduce((a, f) => a + f.v, 0))} facturados no entraron al banco: están en seguimiento como posible fraude.` : (R.A?.porFact ?? []).length ? "Cuadra. Quedan " + [[!1, "por facturar"], [!0, "por identificar"]].map(([i, t]) => [R.A.porFact.filter(x => turIdent(x) === i).reduce((a, x) => a + x.p.v, 0), t]).filter(x => x[0]).map(([v, t]) => `${turP(v)} ${t}`).join(" y ") + "; siguen en la lista de saldos hasta que se resuelvan." : "Todo lo facturado este día tiene su pago.")),
@@ -14953,6 +15023,7 @@ function TurPantalla({ ses, notificar }) {
             h("label", { style: { display: "flex", gap: 6, alignItems: "center", fontWeight: 600 } }, h("input", { type: "checkbox", checked: !!notas[n.k]?.res, disabled: !puede || cerrado, onChange: e => { if (e.target.checked && !(notas[n.k]?.nota ?? "").trim()) { notificar("error", "Escriba primero qué se hizo."); return; } setNota(n.k, { res: e.target.checked }); } }), "Resuelta")),
           h("p", { style: { margin: "8px 0 4px" } }, h("b", null, "Qué pasó: "), n.que),
           n.hueco && puede && !cerrado && h("button", { type: "button", className: "btn btn-sm", style: { marginBottom: 6 }, onClick: () => irExtra({ fac: n.hueco }) }, `Registrar la ${n.hueco}`),
+          n.ncPre && puede && !cerrado && !(n.fact?.nc) && h("button", { type: "button", className: "btn btn-sm", style: { margin: "0 0 6px 6px" }, onClick: () => irNC(n.ncPre) }, n.fact || n.hueco ? "Tiene nota crédito" : "Registrar nota crédito"),
           n.fact && puede && !cerrado && h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", margin: "0 0 6px" } },
             (n.fact.sug ?? []).slice(0, 4).map(p => h("button", { key: p.k + p.d, type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => guardarPagoDe(n.fact.fac, [p]) }, `Es este pago: ${turDetPago(p)}${p.d !== n.fact.f ? " · " + turFl(p.d) : ""}`)),
             n.fact.juntos && h("button", { type: "button", className: "btn btn-sm btn-primario", disabled: !!oc, onClick: () => guardarPagoDe(n.fact.fac, n.fact.juntos) }, `Son estos ${n.fact.juntos.length} pagos: ${n.fact.juntos.map(p => turP(p.v)).join(" + ")} (tarjeta ··${n.fact.t4}${n.fact.juntos.some(p => p.d !== n.fact.f) ? ", " + [...new Set(n.fact.juntos.map(p => turFl(p.d)))].join(" y ") : ""})`),
@@ -15014,6 +15085,33 @@ function TurPantalla({ ses, notificar }) {
         exEd && h("button", { type: "button", className: "btn", disabled: !!oc, onClick: () => { setExEd(null); setExErr(null); setEx({ ...ex, fac: "", apto: "", v: "", t4: "", sop: "" }); } }, "Cancelar")),
       exErr && h("p", { role: "alert", style: { margin: "10px 0 0", color: "var(--error)", fontWeight: 600 } }, exErr.m),
       exOk && h("p", { role: "status", style: { margin: "10px 0 0", color: "var(--ok)", fontWeight: 600 } }, exOk)),
+    (() => {
+      let deHoy = turNCs(S).filter(n => n.d === D), aFac = turNCs(S).filter(n => n.ff === D && n.d !== D), fa = ncF && turNumFac(ncFac(ncF.fac)) ? ncFactura(ncFac(ncF.fac)) : null;
+      if (!deHoy.length && !aFac.length && !ncF && !(puede && !cerrado)) return null;
+      return h("section", { className: "panel", id: "tur-nc" },
+        h("div", { className: "panel-tit" }, h("h2", null, "Notas crédito"), puede && !cerrado && !ncF && h("div", { className: "acciones" }, h("button", { type: "button", className: "btn btn-sm", onClick: () => irNC({}) }, "Registrar nota crédito"))),
+        h("p", { className: "tenue", style: { fontSize: 12.5 } }, "Cuando una factura se anula o se facturó de más, Siigo hace una nota crédito y la resta de las ventas el día de la nota. Regístrela con los datos del PDF de la nota y la app hace el resto: la factura se cruza por lo que le queda (o deja de esperar pago si quedó en cero), y Siigo y las auditorías vuelven a cuadrar. Si el cliente ya había pagado la factura completa, el valor de la nota queda como saldo a favor del cliente en los saldos del mes."),
+        (deHoy.length > 0 || aFac.length > 0) && h("div", { className: "tabla-scroll" }, h("table", { className: "t-datos" },
+          h("thead", null, h("tr", null, ["Nota", "Fecha de la nota", "Factura", "Motivo", "Valor", "¿Ya había pagado?", "Registró", ""].map((t, i) => h("th", { key: i, className: i === 4 ? "a-right" : null }, t)))),
+          h("tbody", null, [...deHoy, ...aFac].map(n => h("tr", { key: n.d + n.nc }, h("td", null, n.nc), h("td", null, cmFd(n.d)), h("td", null, `${n.fac}${n.ff !== n.d ? " (" + cmFd(n.ff) + ")" : ""}`), h("td", null, n.motivo), h("td", num, turP(n.v)), h("td", null, turNCbaja(n) ? "No" : "Sí: saldo a favor"), h("td", { className: "tenue" }, n.por),
+            h("td", { style: { whiteSpace: "nowrap" } }, puede && !S.dia[n.d]?.cierre && h(Ve.Fragment, null,
+              h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => irNC({ nc: n.nc, fac: n.fac, v: String(n.v), motivo: n.motivo, pago: n.pago ?? "no", fn: n.d, ff: n.ff, ed: { d: n.d, nc: n.nc } }) }, "Editar"), " ",
+              h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => quitarNC(n) }, "Quitar")))))))),
+        ncF && h("div", { style: { border: "1px solid var(--linea-fuerte)", borderRadius: 8, padding: 12, marginTop: 10 } },
+          h("b", null, ncF.ed ? `Editar la nota ${ncF.ed.nc}` : "Registrar nota crédito (copie los datos del PDF de la nota)"),
+          h("div", { className: "fila", style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 } },
+            h("label", { className: "campo" }, h("span", null, "Número de la nota"), h("input", { style: { width: 100 }, value: ncF.nc, placeholder: "Ej.: 2-69", onChange: e => setNcF({ ...ncF, nc: e.target.value }) })),
+            h("label", { className: "campo" }, h("span", null, "Fecha de la nota"), h("input", { type: "date", max: hoy, value: ncF.fn, onChange: e => setNcF({ ...ncF, fn: e.target.value }) })),
+            h("label", { className: "campo" }, h("span", null, "Factura de venta"), h("input", { style: { width: 120 }, value: ncF.fac, placeholder: "Ej.: RDM-30215", onChange: e => setNcF({ ...ncF, fac: e.target.value }) })),
+            ncF.fac && turNumFac(ncFac(ncF.fac)) && !fa && h("label", { className: "campo" }, h("span", null, "Fecha de la factura"), h("input", { type: "date", max: hoy, value: ncF.ff, onChange: e => setNcF({ ...ncF, ff: e.target.value }) })),
+            h("label", { className: "campo" }, h("span", null, "Valor total de la nota"), h("input", { style: { width: 110 }, inputMode: "numeric", value: ncF.v, placeholder: "Ej.: 60400", onChange: e => setNcF({ ...ncF, v: e.target.value }) })),
+            h("label", { className: "campo" }, h("span", null, "Motivo"), h("select", { value: ncF.motivo, onChange: e => setNcF({ ...ncF, motivo: e.target.value, ...(e.target.value === TUR_NC_MOT[0] && fa ? { v: String(Math.round(fa.v)) } : {}) }) }, TUR_NC_MOT.map(t => h("option", { key: t }, t)))),
+            h("label", { className: "campo" }, h("span", null, "¿El cliente ya había pagado la factura completa?"), h("select", { value: ncF.pago, onChange: e => setNcF({ ...ncF, pago: e.target.value }) },
+              h("option", { value: "no" }, "No: pagó solo lo que quedó (o nada, si se anuló)"), h("option", { value: "si" }, "Sí: queda saldo a favor o se le devuelve")))),
+          ncF.fac && turNumFac(ncFac(ncF.fac)) && h("p", { className: "tenue", style: { fontSize: 12.5, margin: "8px 0 0" } }, fa ? `La ${fa.fac} es del ${turFl(fa.f)} por ${turP(fa.v)}${fa.apto ? `, apartamento ${fa.apto}` : ""}${fa.extra ? ` (registrada a mano: ${fa.tipo.toLowerCase()})` : ""}.` : `La ${ncFac(ncF.fac)} no está en las auditorías ni registrada: si es de este mes, regístrela primero en «Facturas fuera del software de manillas» del día en que se hizo; si es de otro mes, escriba su fecha.`),
+          h("div", { style: { display: "flex", gap: 8, marginTop: 10 } }, h("button", { type: "button", className: "btn btn-primario btn-sm", disabled: !!oc, onClick: guardarNC }, oc === "nc" ? "Guardando…" : ncF.ed ? "Guardar cambios" : "Registrar"), h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => { setNcF(null); setNcErr(""); } }, "Cancelar")),
+          ncErr && h("p", { role: "alert", style: { margin: "10px 0 0", color: "var(--error)", fontWeight: 600 } }, ncErr)));
+    })(),
     R.llega.length > 0 && h("section", { className: "panel", id: "tur-llega" },
       h("h2", null, "Cuándo llega al banco lo vendido con tarjeta este día"),
       h("ul", { style: { margin: 0, paddingLeft: 20 } }, R.llega.map(x => h("li", { key: x.fc }, `${turP(x.v)} en ${x.n} pagos: el banco los abona el ${turFl(x.fc)}, ya sin comisión ni retenciones (${turP(x.neto)}). `,
