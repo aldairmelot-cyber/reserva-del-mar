@@ -14680,6 +14680,12 @@ var TUR_NIVEL = { 3: { t: "Importante · afecta la plata del día", c: "#b91c1c"
 var turAjeno = x => x.c.tipo === "ajeno";
 var TUR_AJENO_MOT = ["Expensas comunes (cuota de administración)", "Otro pago a la copropiedad (no es de turismo)", "Consignación equivocada (se devuelve)"];
 var turAjenoTxt = c => [c.motivo, c.apto && "apto " + c.apto, c.nota].filter(Boolean).join(" · ");
+/* qué tan urgente es un saldo pendiente (pedido del usuario, 21-dic-2026: que se vean y no se olviden).
+   3 rojo: atrasado o lleva más de 7 días sin resolver; 2 ámbar: pendiente; 1 azul: no es de manillas, por trasladar */
+var turDiasDesde = f => Math.max(0, Math.round((Date.parse(turHoy()) - Date.parse(f)) / 864e5));
+var turUrgPf = x => turAjeno(x) ? { n: 1, t: "Por trasladar" } : x.espera ? { n: 2, t: `Falta la ${x.espera.fac} en las auditorías` }
+  : turIdent(x) ? (turDiasDesde(x.d) > 7 ? { n: 3, t: `Por identificar · ${turDiasDesde(x.d)} días` } : { n: 2, t: "Por identificar" })
+  : x.c.fecha < turHoy() ? { n: 3, t: `Atrasado · ${turDiasDesde(x.c.fecha)} ${turDiasDesde(x.c.fecha) === 1 ? "día" : "días"} sin factura` } : { n: 2, t: x.c.fecha === turHoy() ? "Se factura hoy" : "Falta el número" };
 var turTipoPf = x => turAjeno(x) ? "ajeno" : turIdent(x) ? "ident" : "porfact";
 /* seguimiento de una factura con comprobante cuyo pago no entró al banco.
    reclamos[factura] = { sop, fechaC, origen, nota, estado, por, creado, hist: [{ t, estado, por, fecha }] } */
@@ -15244,17 +15250,22 @@ function TurPantalla({ ses, notificar }) {
       h("div", { className: "acciones" }, h("button", { type: "button", className: "btn" + (modo === "dia" ? " btn-primario" : ""), onClick: () => setModo("dia") }, "Día"), h("button", { type: "button", className: "btn" + (modo === "mes" ? " btn-primario" : ""), onClick: () => setModo("mes") }, "Resumen del mes"))),
     modo === "dia" && pend.length > 0 && h("section", { className: "panel" }, h("b", null, `Días por verificar (${pend.length}): `),
       pend.slice(0, 31).map(f => h("button", { key: f, type: "button", className: "btn btn-sm" + (f === D ? " btn-primario" : ""), style: { margin: "2px 4px", textTransform: "capitalize" }, onClick: () => setD(f) }, turFl(f)))),
-    (() => { let L = turCruceTodo(S).porFact.filter(x => !(turAjeno(x) && x.c.traslado)); return L.length > 0 && h("section", { className: "panel", id: "tur-porfact" },
+    (() => { let L = turCruceTodo(S).porFact.filter(x => !(turAjeno(x) && x.c.traslado)).sort((a, b) => turUrgPf(b).n - turUrgPf(a).n || a.d.localeCompare(b.d));
+      let caja = x => { let u = TUR_NIVEL[turUrgPf(x).n]; return { key: x.d + x.k, style: { borderLeft: `5px solid ${u.c}`, background: u.f, borderRadius: 6, padding: "10px 12px", margin: "8px 0" } }; };
+      let chip = x => { let u = turUrgPf(x); return h("span", { style: { display: "inline-block", fontSize: 12, fontWeight: 700, color: "#fff", background: TUR_NIVEL[u.n].c, borderRadius: 999, padding: "2px 10px", marginRight: 6 } }, u.t); };
+      let rojos = L.filter(x => turUrgPf(x).n === 3);
+      return L.length > 0 && h("section", { className: "panel", id: "tur-porfact", style: rojos.length ? { borderTop: "4px solid #b91c1c" } : null },
       h("h2", null, `Saldos pendientes: ${[["porfact", "por facturar"], ["ident", "por identificar"], ["ajeno", "que no son de manillas"]].map(([i, t]) => [L.filter(x => turTipoPf(x) === i).length, t]).filter(x => x[0]).map(x => x.join(" ")).join(", ").replace(/, ([^,]*)$/, " y $1")}`),
-      h("p", { className: "tenue", style: { fontSize: 12.5 } }, "Ya entraron al banco y no tienen factura. Los que se facturan o se identifican salen de esta lista cuando su factura aparece en las auditorías o en «Facturas fuera del software de manillas». Los que no son de manillas (expensas comunes u otros) salen cuando contabilidad los marca como trasladados."),
-      L.map(x => turAjeno(x) ? h("div", { key: x.d + x.k, style: { borderTop: "1px solid var(--linea)", padding: "8px 0" } },
-        h("div", null, h("b", null, turP(x.p.v)), ` · pago del ${turFl(x.d)} (${turDetPago(x.p)}) · no es de manillas: ${turAjenoTxt(x.c)}. `, h("span", { className: "est est-info" }, "Por trasladar"), h("span", { className: "tenue" }, ` ${x.c.por}`)),
+      h("p", { style: { margin: "4px 0 8px", fontWeight: 600 } }, `${turP(L.reduce((a, x) => a + x.p.v, 0))} en total`, rojos.length ? h("span", { style: { color: "#b91c1c" } }, ` · ${rojos.length} ${rojos.length === 1 ? "atrasado" : "atrasados"}: resuélvalos primero`) : null),
+      h("p", { className: "tenue", style: { fontSize: 12.5 } }, [3, 2, 1].map(k => h("span", { key: k, style: { color: TUR_NIVEL[k].c, fontWeight: 700, marginRight: 10 } }, "● " + ["", "No es de manillas: por trasladar", "Pendiente", "Atrasado o más de 7 días"][k])), h("br"), "Ya entraron al banco y no tienen factura. Los que se facturan o se identifican salen de esta lista cuando su factura aparece en las auditorías o en «Facturas fuera del software de manillas». Los que no son de manillas (expensas comunes u otros) salen cuando contabilidad los marca como trasladados."),
+      L.map(x => turAjeno(x) ? h("div", caja(x),
+        h("div", null, chip(x), h("b", null, turP(x.p.v)), ` · pago del ${turFl(x.d)} (${turDetPago(x.p)}) · no es de manillas: ${turAjenoTxt(x.c)}. `, h("span", { className: "tenue" }, ` ${x.c.por}`)),
         asg?.k === "aje" + x.d + x.k && panelAjeno(x),
         h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 } }, h("button", { type: "button", className: "btn btn-sm", onClick: () => { setD(x.d); setModo("dia"); } }, "Ver el día del pago"),
           puede && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => setAsg(asg?.k === "aje" + x.d + x.k ? null : { k: "aje" + x.d + x.k, aj: ajNuevo(x.c) }) }, "Corregir"),
           esEditor && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => trasladar(x, !0) }, "Contabilidad: ya se aplicó y trasladó"),
-          puede && !S.dia[x.d]?.cierre && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => quitarPf(x) }, "Quitar"))) : h("div", { key: x.d + x.k, style: { borderTop: "1px solid var(--linea)", padding: "8px 0" } },
-        h("div", null, h("b", null, turP(x.p.v)), ` · pago del ${turFl(x.d)} (${turDetPago(x.p)})${x.p.v0 ? ` · ${turOrigenPago(x.p)}` : ""} · ${turIdent(x) ? "no se sabe de quién es" : "se factura el " + turFl(x.c.fecha)}. ${x.c.nota || ""} `, turIdent(x) && !x.espera ? h("span", { className: "est est-atencion" }, "Por identificar") : x.c.fecha < hoy && !x.espera ? h("span", { className: "est est-alerta" }, "Atrasado") : h("span", { className: "est est-atencion" }, x.espera ? `Falta la ${x.espera.fac} en las auditorías` : "Falta el número"), h("span", { className: "tenue" }, ` ${x.c.por}${x.c.creado ? " · " + cmFh(x.c.creado) : ""}`)),
+          puede && !S.dia[x.d]?.cierre && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => quitarPf(x) }, "Quitar"))) : h("div", caja(x),
+        h("div", null, chip(x), h("b", null, turP(x.p.v)), ` · pago del ${turFl(x.d)} (${turDetPago(x.p)})${x.p.v0 ? ` · ${turOrigenPago(x.p)}` : ""} · ${turIdent(x) ? "no se sabe de quién es" : "se factura el " + turFl(x.c.fecha)}. ${x.c.nota || ""} `, h("span", { className: "tenue" }, ` ${x.c.por}${x.c.creado ? " · " + cmFh(x.c.creado) : ""}`)),
         puede && numeroPf(x),
         asg?.k === "aje" + x.d + x.k && panelAjeno(x),
         h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } }, h("button", { type: "button", className: "btn btn-sm", onClick: () => { setD(x.d); setModo("dia"); } }, "Ver el día del pago"),
