@@ -14456,7 +14456,7 @@ var turTotAud = (d, S) => cmR(turFacsDia(d, S).reduce((a, f) => a + (f.v || 0), 
 var turNCaj = (D, S) => cmR(turNCs(S).reduce((a, n) => a + (turNCbaja(n) ? (n.ff === D && n.d !== D ? n.v : 0) - (n.d === D && n.ff !== D ? n.v : 0) : n.d === D ? -n.v : 0), 0));
 /* qué se vendió en cada factura: de la auditoría (concepto), de la factura registrada a mano (tipo)
    o lo que confirmó recepción (tur_dia/<fecha>.tipos[factura]); null si no se puede saber */
-var TUR_TIPOS_VENTA = ["Manilla azul", "Sobrecupo", "Manilla blanca de goma (propietario)", "Manilla de invitado de propietario", "Alquiler BBQ", "Reposición de manilla", "Otra"];
+var TUR_TIPOS_VENTA = ["Manilla azul", "Sobrecupo", "Manilla blanca de goma (propietario)", "Manilla de invitado de propietario", "Alquiler BBQ", "Reposición de manilla", "Reposición por daño (cobrada al huésped)", "Otra"];
 function turTipoVenta(f, S) {
   let conf = S.dia?.[f.f]?.tipos?.[f.fac]; if (conf) return { t: conf, conf: !0 };
   if (f.extra) return { t: f.tipo };
@@ -14569,10 +14569,7 @@ function turNovs(R) {
       "Si fue anulada, mire si tiene nota crédito. Con nota crédito: regístrela con su tipo real y su valor completo, y después pulse «Registrar nota crédito» (la nota es la que la deja en cero). Sin nota crédito: regístrela como «Factura anulada».",
       "Si es de otro turno, suba la auditoría de ese turno.",
       "Al registrarla o subir la auditoría, esta novedad desaparece sola."] });
-  /* 1c) facturas que no se sabe qué vendieron: recepción lo revisa y lo confirma */
-  for (const f of (R.A?.F ?? []).filter(f => !turTipoVenta(f, R.S))) N.push({ k: "t|" + f.fac, tipo: "Venta sin identificar", v: f.v,
-    que: `La factura ${f.fac} del apartamento ${f.apto} por ${turP(f.v)} (${f.rec}, ${f.h}) no dice en la auditoría qué se vendió: no se sabe si es manilla azul, sobrecupo, manilla blanca de goma u otra cosa.`,
-    pasos: [`Revise la factura ${f.fac} en Siigo o en el software de manillas.`, "En «Cruce factura por factura», en la columna «Qué se vendió», elija lo que corresponde.", "Al confirmarlo, esta novedad desaparece sola."] });
+  /* 1c) «Venta sin identificar» se quitó el 21-dic-2026 a pedido del usuario: qué se vendió no cambia el cruce ni el cuadre; queda opcional en la columna «Qué se vendió» */
   /* 2) facturas sin pago */
   for (const c of R.sinPago) {
     if (!c.fac) { N.push({ k: c.k, tipo: "Facturado sin pago", que: `${c.nom} tiene ${c.n > 1 ? c.n + " facturas" : "una factura"} en Siigo por ${turP(c.v)} y no se encontró un pago de ese valor en el datáfono ni en el banco.`, pasos: ["Pida el voucher o el comprobante de la transferencia y revise si el pago se hizo por otro valor o en otro día.", "Si no pagó, cóbrele hoy mismo y escriba aquí cómo pagó."], v: c.v }); continue; }
