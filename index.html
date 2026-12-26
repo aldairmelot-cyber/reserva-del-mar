@@ -14659,8 +14659,9 @@ function turCruceTodo(S) {
   /* posibles pagos de las facturas que quedaron sin pago (tarjeta mal escrita, otro medio): mismo valor, sin factura; no se asignan solos */
   for (const f of F) if (!f.pagos.length && !f.disputa) {
     let del = deDia(f.f, p => igual(p.v, f.v)), J = del.length ? del : [...lado(f), ...(f.dat ? [] : finde(f))].filter(d => S.aud?.[d]).flatMap(d => deDia(d, p => igual(p.v, f.v) && p.dat === f.dat));
-    /* pagó un día y le facturaron dos o más días después (RDM30504 del 22-dic-2026, pagada el 20): se propone el pago de la misma tarjeta, hasta 7 días */
-    if (!J.length && f.dat && f.t4) for (let n = 2; n <= 7 && !J.length; n++) J = [turSum(f.f, -n), turSum(f.f, n)].flatMap(d => deDia(d, p => p.dat && p.t4 === f.t4 && igual(p.v, f.v) && !p.v0));
+    /* pagó un día y le facturaron dos o más días después (RDM30504 del 22-dic-2026, pagada el 20): se propone el pago de la misma tarjeta, hasta 7 días,
+       y solo ese: uno de otra tarjeta por el mismo valor, aunque sea de un día más cercano, no se ofrece */
+    if (f.dat && f.t4) { let M = []; for (let n = 0; n <= 7 && !M.length; n++) M = [...new Set([turSum(f.f, -n), turSum(f.f, n)])].flatMap(d => deDia(d, p => p.dat && p.t4 === f.t4 && igual(p.v, f.v) && !p.v0)); if (M.length) J = M; }
     f.sug = J.map(i => P[i]).sort((a, b) => (turCerca(a, f) ?? 1e4) - (turCerca(b, f) ?? 1e4) || (b.dat === f.dat) - (a.dat === f.dat)).slice(0, 3);
   }
   /* factura sin pago que suman dos o tres pagos de su misma tarjeta, aunque entraran el día anterior o el siguiente (se paga de noche y se
@@ -14842,7 +14843,7 @@ function turNovs(R) {
   for (const c of R.sinPago) {
     if (!c.fac) { N.push({ k: c.k, tipo: "Facturado sin pago", que: `${c.nom} tiene ${c.n > 1 ? c.n + " facturas" : "una factura"} en Siigo por ${turP(c.v)} y no se encontró un pago de ese valor en el datáfono ni en el banco.`, pasos: ["Pida el voucher o el comprobante de la transferencia y revise si el pago se hizo por otro valor o en otro día.", "Si no pagó, cóbrele hoy mismo y escriba aquí cómo pagó."], v: c.v }); continue; }
     let dat = /DAT[AÁ]FONO|TARJETA/i.test(c.medio), base = `La factura ${c.fac}${c.tv ? ` (${c.tv.toLowerCase()})` : ""}${c.apto ? ` del apartamento ${c.apto}` : ""} por ${turP(c.v)}, hecha por ${c.rec} el ${turFl(c.f)}${c.h ? ` a las ${c.h}` : ""}, quedó registrada como «${c.medio}»${c.fr ? ` (${c.fr})` : ""}`;
-    let que = dat ? `${base} con la tarjeta terminada en ${c.t4 || "(sin número)"}${c.sop ? ` y voucher ${c.sop}` : ""}, pero en Plink no hay ningún pago con esa tarjeta por ese valor (ni ese día, ni el anterior, ni el siguiente).`
+    let que = dat ? `${base} con la tarjeta terminada en ${c.t4 || "(sin número)"}${c.sop ? ` y voucher ${c.sop}` : ""}, pero en Plink no hay ningún pago con esa tarjeta por ese valor (ni ese día, ni el anterior, ni el siguiente).` + (c.sug ?? []).filter(p => p.dat && p.t4 === c.t4).map(p => ` Sí hay uno de esa misma tarjeta y ese valor, sin factura, el ${turFl(p.d)} (autorización ${p.aut}).`).join("")
       : `${base}${c.sop ? ` con soporte ${c.sop}` : ""}, pero en la cuenta de manillas no quedó ningún pago de ese valor sin asignar (ni sumando dos o tres pagos del día).`;
     let hasta = turHasta(c.f), largo = !dat && hasta > turSum(c.f, 1), espera = largo && (!R.S.banco[hasta] || R.S.banco[hasta].parcial);
     /* antes de decir que no hay pago: ¿se subió completo el banco de esos días? ¿el pago de ese valor lo tomó otra factura? */
