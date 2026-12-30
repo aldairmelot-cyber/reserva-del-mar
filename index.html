@@ -14537,6 +14537,13 @@ function turCruceTodo(S) {
        Cuando se registra la nota crédito, la factura baja a lo pagado y el saldo desaparece solo */
     else if (c.saldo && tot < f.v - 0.5) { casar(f, J, { mano: !0 }); f.saldo = { ...c.saldo, v: cmR(f.v - tot) }; }
     else if (J.length === 1 && tot > f.v) { let j = J[0]; dar(f, j, f.v, { de: tot, con: [], mano: !0 }); P[j].v0 ??= tot; P[j].v = cmR(tot - f.v); }
+    /* varios pagos que se pasan de la factura (RDM30440 del 21-dic-2026: $120.800 + $182.200 para $302.000): se asignan todos y lo que sobra
+       queda en el pago más grande, como pago sin factura. Si uno de los pagos sobra completo, no se cruza */
+    else if (J.length > 1 && tot > f.v && tot - f.v < Math.min(...J.map(j => P[j].v)) - 0.5) {
+      let g = J.reduce((a, b) => P[b].v > P[a].v ? b : a), sob = cmR(tot - f.v), v = P[g].v;
+      casar(f, J.filter(j => j !== g), { mano: !0 });
+      dar(f, g, cmR(v - sob), { de: v, con: [], mano: !0 }); P[g].v0 ??= v; P[g].v = sob;
+    }
   }
   for (const d of dias) for (const [k, c] of Object.entries(S.dia?.[d]?.cruces ?? {})) {
     let j = buscar(k, d), L = c.facs.map(x => porFac.get(x)).filter(f => f && !f.pagos.length);
@@ -15230,7 +15237,7 @@ function TurPantalla({ ses, notificar }) {
   /* pagos elegidos a mano para una factura: tur_dia/<día de la factura>.pagosDe[factura] = { pagos: [{ k, d, v, det }], por, fecha } */
   let guardarPagoDe = async (f, L, saldo) => {
     setOc("cruce");
-    try { let ff = L ? turCruceTodo(S).F.find(x => x.fac === f) : null, dd = ff?.f ?? D, C = { ...(S.dia[dd]?.pagosDe ?? {}) }, q = cxQuien(); L ? C[f] = { pagos: L.map(p => ({ k: p.k, d: p.d, v: p.v0 ?? p.v, det: turDetPago(p) })), por: q.nombre || q.email, fecha: new Date().toISOString(), ...(saldo ? { saldo } : {}) } : delete C[f]; let sob = L ? cmR(L.reduce((x, p) => x + p.v, 0) - (ff?.v ?? 0)) : 0; await guardarEn(L && sob >= 1 && asg?.pf?.on ? pfCambios(L[0], sob, q, { [dd]: { pagosDe: C } }) : { [dd]: { pagosDe: C } }); setAsg(null); setExErr(null); notificar("ok", L ? `Pago asignado a la ${f}.` + (saldo ? ` Quedan ${turP(saldo.v)} ${saldo.tipo === "nc" ? "pendientes de nota crédito: al registrar la nota se cierran solos" : "por cobrar al huésped"}.` : "") : "Se quitó la asignación."); }
+    try { let ff = L ? turCruceTodo(S).F.find(x => x.fac === f) : null, dd = ff?.f ?? D, C = { ...(S.dia[dd]?.pagosDe ?? {}) }, q = cxQuien(); L ? C[f] = { pagos: L.map(p => ({ k: p.k, d: p.d, v: p.v0 ?? p.v, det: turDetPago(p) })), por: q.nombre || q.email, fecha: new Date().toISOString(), ...(saldo ? { saldo } : {}) } : delete C[f]; let sob = L ? cmR(L.reduce((x, p) => x + p.v, 0) - (ff?.v ?? 0)) : 0; await guardarEn(L && sob >= 1 && asg?.pf?.on ? pfCambios(L.reduce((a, p) => p.v > a.v ? p : a), sob, q, { [dd]: { pagosDe: C } }) : { [dd]: { pagosDe: C } }); setAsg(null); setExErr(null); notificar("ok", L ? `Pago asignado a la ${f}.` + (saldo ? ` Quedan ${turP(saldo.v)} ${saldo.tipo === "nc" ? "pendientes de nota crédito: al registrar la nota se cierran solos" : "por cobrar al huésped"}.` : "") : "Se quitó la asignación."); }
     catch (e) { notificar("error", "No se pudo guardar: " + (e?.message ?? e)); }
     setOc("");
   };
@@ -15259,7 +15266,7 @@ function TurPantalla({ ses, notificar }) {
   let panelPago = f => {
     let cerca = p => p.d >= turSum(f.f, -1) && p.d <= turHasta(f.f), T = turCruceTodo(S);
     /* además de los días cercanos, los pagos sin factura que entraron después: un cobro tardío se asigna desde aquí */
-    let V = [...T.P.filter(p => cerca(p) && !p.usos.some(x => x.mano)), ...T.P.filter((p, i) => T.libre[i] && p.d > turHasta(f.f))], sel = V.filter(p => asg.pg.includes(p.k + "@" + p.d)), suma = sel.reduce((x, p) => x + p.v, 0), falta = cmR(f.v - suma), b = cmN(asg.b), conSaldo = sel.length > 0 && falta >= 1 && !!asg.saldo?.tipo, bien = sel.length > 0 && (Math.abs(falta) < 1 || (sel.length === 1 && falta < 0) || conSaldo);
+    let V = [...T.P.filter(p => cerca(p) && !p.usos.some(x => x.mano)), ...T.P.filter((p, i) => T.libre[i] && p.d > turHasta(f.f))], sel = V.filter(p => asg.pg.includes(p.k + "@" + p.d)), suma = sel.reduce((x, p) => x + p.v, 0), falta = cmR(f.v - suma), b = cmN(asg.b), conSaldo = sel.length > 0 && falta >= 1 && !!asg.saldo?.tipo, mayor = sel.reduce((a, p) => !a || p.v > a.v ? p : a, null), sobraPago = sel.length > 1 && falta <= -1 && -falta >= Math.min(...sel.map(p => p.v)) - 0.5, bien = sel.length > 0 && (Math.abs(falta) < 1 || (falta < 0 && !sobraPago) || conSaldo);
     let L = V.filter(p => asg.pg.includes(p.k + "@" + p.d) || !b || cmN([turDetPago(p), p.v, turP(p.v)].join(" ")).includes(b)).sort((x, y) => (y.v === f.v) - (x.v === f.v) || !!x.usos.length - !!y.usos.length || (y.d === f.f) - (x.d === f.f) || y.v - x.v);
     return h("div", { style: { border: "1px solid var(--linea-fuerte)", borderRadius: 8, padding: 12, margin: "6px 0 10px" } },
       h("b", null, `Con qué se pagó la ${f.fac} (${turP(f.v)})`),
@@ -15267,7 +15274,7 @@ function TurPantalla({ ses, notificar }) {
       h("div", { style: { maxHeight: 260, overflowY: "auto" } }, L.map(p => { let id = p.k + "@" + p.d; return h("label", { key: id, style: { display: "flex", gap: 8, padding: "4px 0", alignItems: "baseline" } },
         h("input", { type: "checkbox", checked: asg.pg.includes(id), onChange: e => setAsg({ ...asg, pg: e.target.checked ? [...asg.pg, id] : asg.pg.filter(x => x !== id) }) }),
         h("span", null, h("b", null, turP(p.v)), ` · ${turDetPago(p)}${p.d !== f.f ? " · " + turFl(p.d) : ""}`, h("span", { className: "tenue" }, p.usos.length ? ` · hoy cruzado con ${p.usos.map(x => x.fac).join(", ")}` : " · sin factura"))); })),
-      h("p", { style: { margin: "8px 0", fontWeight: 600, color: bien ? "var(--ok)" : "var(--error)" } }, `Marcados: ${turP(suma)}. ` + (Math.abs(falta) < 1 ? "Suman igual que la factura." : falta > 0 ? `Faltan ${turP(falta)}.${conSaldo ? "" : " Elija abajo qué pasa con lo que falta, o marque los otros pagos."}` : sel.length === 1 ? `El pago es mayor que la factura por ${turP(-falta)}.${asg.pf?.on ? " Quedan por facturar." : " Si no marca que se facturan después, quedan como pago sin factura."}` : `Se pasa por ${turP(-falta)}.`)),
+      h("p", { style: { margin: "8px 0", fontWeight: 600, color: bien ? "var(--ok)" : "var(--error)" } }, `Marcados: ${turP(suma)}. ` + (Math.abs(falta) < 1 ? "Suman igual que la factura." : falta > 0 ? `Faltan ${turP(falta)}.${conSaldo ? "" : " Elija abajo qué pasa con lo que falta, o marque los otros pagos."}` : sel.length === 1 ? `El pago es mayor que la factura por ${turP(-falta)}.${asg.pf?.on ? " Quedan por facturar." : " Si no marca que se facturan después, quedan como pago sin factura."}` : !sobraPago ? `Los pagos se pasan por ${turP(-falta)}: esta factura queda pagada completa y lo que sobra queda en el pago de ${turP(mayor.v)} (${turDetPago(mayor)}).${asg.pf?.on ? " Quedan por facturar." : " Si no se va a facturar, en la novedad de lo que sobra pulse «No se sabe de quién es» y anote que el huésped pagó de más: el día cuadra."}` : `Se pasa por ${turP(-falta)}: uno de los pagos marcados sobra completo, quítelo.`)),
       bien && falta <= -1 && camposPf(-falta),
       sel.length > 0 && falta >= 1 && h("div", { style: { background: "var(--fondo-suave, rgba(0,0,0,.03))", borderRadius: 8, padding: 10, margin: "4px 0 8px" } },
         h("b", null, `¿Qué pasa con los ${turP(falta)} que faltan?`),
@@ -15284,12 +15291,13 @@ function TurPantalla({ ses, notificar }) {
     let V = (R.A?.V ?? []).filter(f => !f.pagos.some(x => x.mano)), sel = V.filter(f => asg.facs.includes(f.fac)), suma = sel.reduce((x, f) => x + f.v, 0), falta = cmR(p.v - suma), b = cmN(asg.b);
     let L = V.filter(f => asg.facs.includes(f.fac) || (f.v <= p.v && (!b || cmN([f.fac, f.apto, f.sop, f.v, f.rec].join(" ")).includes(b)))).sort((x, y) => (y.f === D) - (x.f === D) || x.fac.localeCompare(y.fac));
     /* facturas sin pago de mayor valor: este pago puede ser solo una parte. Al elegir una, se marcan ahí los demás pagos que la completan */
-    let M = V.filter(f => !f.pagos.length && !f.recl && f.v - p.v >= 1 && !S.dia[f.f]?.cierre && (!b || cmN([f.fac, f.apto, f.sop, f.v, f.rec].join(" ")).includes(b))).sort((x, y) => (y.t4 === p.t4) - (x.t4 === p.t4) || x.fac.localeCompare(y.fac));
+    /* también las de transferencia que la app cruzó sola por el valor: pudo tomar el pago de otra factura (RDM30440 del 21-dic-2026) */
+    let M = V.filter(f => (!f.pagos.length || (!p.dat && !f.dat && !f.pagos.some(x => x.dat))) && !f.recl && f.v - p.v >= 1 && !S.dia[f.f]?.cierre && (!b || cmN([f.fac, f.apto, f.sop, f.v, f.rec].join(" ")).includes(b))).sort((x, y) => !!x.pagos.length - !!y.pagos.length || (y.f === D) - (x.f === D) || (y.t4 === p.t4) - (x.t4 === p.t4) || x.fac.localeCompare(y.fac));
     return h("div", { style: { border: "1px solid var(--linea-fuerte)", borderRadius: 8, padding: 12, margin: "6px 0 10px" } },
       M.length > 0 && h("div", { style: { borderBottom: "1px solid var(--linea)", marginBottom: 10, paddingBottom: 10 } },
         h("b", null, "¿Es solo una parte del pago de una factura?"),
         h("p", { className: "tenue", style: { margin: "4px 0 8px" } }, "Elija la factura y marque los otros pagos que la completan, aunque sean de otro día."),
-        h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", maxHeight: 160, overflowY: "auto" } }, M.map(f => h("button", { key: f.fac, type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => setAsg({ k: p.k, pg: [p.k + "@" + p.d], facs: [], b: "", fac: f.fac }) }, `${f.fac} · ${turP(f.v)} · ${turFl(f.f)}`)))),
+        h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", maxHeight: 160, overflowY: "auto" } }, M.map(f => h("button", { key: f.fac, type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => setAsg({ k: p.k, pg: [p.k + "@" + p.d], facs: [], b: "", fac: f.fac }) }, `${f.fac}${f.apto ? " · " + f.apto : ""} · ${turP(f.v)} · ${turFl(f.f)}${f.pagos.length ? " · hoy cruzada con " + f.pagos.map(x => x.desc).join(" + ") : ""}`)))),
       (R.A?.V ?? []).filter(f => S.dia[f.f]?.pagosDe?.[f.fac] && f.pagos.some(x => x.mano) && Math.abs(f.v - p.v) < 1 && !p.v0 && !S.dia[f.f]?.cierre).map(f => h("div", { key: "am" + f.fac, style: { borderBottom: "1px solid var(--linea)", marginBottom: 10, paddingBottom: 10 } },
         h("span", null, h("b", null, f.fac), ` · ${f.apto || "sin apto"} · ${turP(f.v)} · ${turFl(f.f)}: ya está asignada a mano a otro pago (${turPagadaCon(f)}). `),
         h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: () => guardarPagoDe(f.fac, [p]) }, "Cambiarla a este pago"))),
