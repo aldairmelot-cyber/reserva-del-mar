@@ -15042,11 +15042,36 @@ function TurPartidasMes({ ses, mes, notificar, entidad }) {
   if (!S || ![S.aud, S.siigo, S.plink, S.banco].some(o => Object.keys(o).some(d => d.slice(0, 7) === mes))) return null;
   return turH(TurPartidas, { S, mes, ses, notificar, entidad });
 }
+/* reportes que están cargados pero incompletos (30-dic-2026: el banco del 21-dic se subió con un archivo que empezaba ese día y solo traía los
+   intereses; salía «✓ Banco» y se asignaron pagos de otros días). Devuelve por qué está incompleto cada uno, o null si está bien:
+   - banco: no trae pagos ni abonos y hay algo que esperar, o no trae ningún abono del datáfono y Plink dice que ese día debía llegar;
+   - Plink: no trae ventas y hay facturas o abonos con tarjeta, o se subió antes de que terminara el día. */
+function turIncompleto(D, S) {
+  let b = S.banco[D], p = S.plink[D], out = { banco: null, plink: null }, facs = turFacsDia(D, S).filter(f => f.v > 0);
+  let conTarj = facs.filter(f => /DAT[AÁ]FONO|TARJETA/i.test(f.medio)), conTransf = facs.filter(f => /TRANSF|CONSIGN|QR|NEQUI/i.test(f.medio) && !/DAT[AÁ]FONO|TARJETA/i.test(f.medio));
+  if (b) {
+    let T = (b.movs ?? []).map(m => cmTipoMov(m.d, m.v)), dat = T.includes("dat"), dir = T.includes("dir");
+    let espera = Object.values(S.plink).flatMap(x => x.tx ?? []).filter(t => t.fc === D).reduce((a, t) => a + t.neto, 0);
+    if (!dat && espera >= 1) out.banco = `${dir ? "no trae ningún abono del datáfono" : "no trae pagos ni abonos del datáfono"}, y según Plink ese día debían llegar ${turP(espera)}`;
+    else if (!dat && !dir && conTransf.length) out.banco = `no trae ningún pago, y ese día hay ${conTransf.length === 1 ? "una factura pagada" : conTransf.length + " facturas pagadas"} por transferencia`;
+    else if (!dat && !dir && turHabil(D) && !facs.length) out.banco = "no trae ningún pago ni abono del datáfono";
+  }
+  if (p) {
+    let n = (p.tx ?? []).filter(t => t.v > 0).length, subido = p.cargado ? new Date(Date.parse(p.cargado) - 5 * 36e5).toISOString().slice(0, 10) : null;
+    if (!n && conTarj.length) out.plink = `no trae ventas con tarjeta, y ese día hay ${conTarj.length === 1 ? "una factura pagada" : conTarj.length + " facturas pagadas"} con datáfono`;
+    else if (subido && subido <= D) out.plink = "se subió ese mismo día, antes de que terminaran las ventas";
+  }
+  return out;
+}
+var turFaltaMov = I => [I.banco && "el movimiento del banco completo", I.plink && "el reporte de Plink completo"].filter(Boolean);
 function turEstado(D, S) {
   let d = S.dia[D];
   if (d?.cierre) return { e: "cerrado", t: "Verificado", c: "est-ok" };
   if (!S.siigo[D] && !S.banco[D] && !S.plink[D] && !S.aud?.[D]) return { e: "sin", t: "Sin verificar", c: "est-sin" };
   let R = turCalcular(D, S), N = turNovs(R), ab = N.filter(n => !d?.notas?.[n.k]?.res).length;
+  /* sin los reportes completos no puede decir «Listo para cerrar» */
+  let I = turIncompleto(D, S), sin = [!R.A && "auditorías", !R.s && "Siigo", (I.plink || (!R.tieneP && R.dat === 0)) && "Plink", (I.banco || !R.b || R.b.parcial) && "banco"].filter(Boolean);
+  if (sin.length) return { e: "abierto", t: "Falta " + sin.join(", "), c: "est-atencion", R };
   return { e: "abierto", t: ab ? `${ab} por resolver` : "Listo para cerrar", c: ab ? "est-atencion" : "est-info", R };
 }
 
@@ -15084,6 +15109,7 @@ function TurPantalla({ ses, notificar }) {
   let releer = async L => { setOc("subir"); let F = []; try { for (const [id, m] of L) F.push(await turLeerOriginal(ses, id, m)); } catch (e) { notificar("error", e?.message ?? String(e)); setOc(""); return; } setOc(""); await subir(F, !1); };
   let R = turCalcular(D, S), N = turNovs(R), dia = S.dia[D] ?? {}, cerrado = !!dia.cierre;
   let falta = [!R.A && "las auditorías de recepción", !R.s && "el reporte de Siigo", !R.tieneP && R.dat === 0 && "el reporte de Plink", !R.b && "los movimientos del banco"].filter(Boolean);
+  let inc = turIncompleto(D, S), incT = turFaltaMov(inc);
   let abiertas = N.filter(n => !notas[n.k]?.res);
   let guardarDia = async (extra) => {
     let q = cxQuien(), doc = { ...(S.dia[D] ?? {}), fecha: D, notas, ...extra };
@@ -15093,6 +15119,7 @@ function TurPantalla({ ses, notificar }) {
   let cerrar = async () => {
     if (falta.length) { notificar("error", "Falta subir " + falta.join(", ") + "."); return; }
     if (R.b?.parcial) { notificar("error", "El movimiento del banco de este día se descargó el mismo día y está incompleto. Súbalo de nuevo al día siguiente."); return; }
+    if (incT.length) { notificar("error", `No se puede cerrar: falta ${incT.join(" y ")}. ${[inc.banco && "Banco: " + inc.banco, inc.plink && "Plink: " + inc.plink].filter(Boolean).join(". ")}.`); return; }
     if (abiertas.length) { notificar("error", `Quedan ${abiertas.length} novedades sin resolver: escriba qué pasó y márquelas resueltas.`); return; }
     setOc("cerrar");
     try { let q = cxQuien(); await guardarDia({ cierre: { por: q.email, nombre: q.nombre || q.email, fecha: new Date().toISOString(), fact: R.fact, pag: R.pag, dif: R.dif } }); notificar("ok", `${turFl(D)} quedó verificado.`); let p = turPend({ ...S, dia: { ...S.dia, [D]: { cierre: 1 } } }); p.length && setD(p[0]); }
@@ -15306,7 +15333,7 @@ function TurPantalla({ ses, notificar }) {
     h("section", { className: "panel" },
       h("div", { style: { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between" } },
         h("div", null, h("h3", { style: { margin: 0, textTransform: "capitalize" } }, turFl(D) + " de " + D.slice(0, 4)), h("div", { style: { marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" } },
-          chipF(!!R.A, `Auditorías${R.A ? ` (${R.A.F.length} facturas)` : ""}`, (S.aud[D]?.archivos ?? []).join(", ")), chipF(!!R.s, "Siigo", R.s?.archivo), chipF(R.tieneP ? !0 : !1, `Plink${R.tieneP ? ` (${R.ntx})` : ""}`), chipF(R.b ? (R.b.parcial ? "p" : !0) : !1, R.b?.parcial ? "Banco incompleto" : "Banco", R.b?.archivo),
+          chipF(!!R.A, `Auditorías${R.A ? ` (${R.A.F.length} facturas)` : ""}`, (S.aud[D]?.archivos ?? []).join(", ")), chipF(!!R.s, "Siigo", R.s?.archivo), chipF(R.tieneP ? (inc.plink ? "p" : !0) : !1, `Plink${inc.plink ? " incompleto" : ""}${R.tieneP ? ` (${R.ntx})` : ""}`, inc.plink || ""), chipF(R.b ? (R.b.parcial || inc.banco ? "p" : !0) : !1, R.b?.parcial || inc.banco ? "Banco incompleto" : "Banco", [inc.banco, R.b?.archivo].filter(Boolean).join(" · ")),
           cerrado ? h("span", { className: "est est-ok" }, `Verificado por ${dia.cierre.nombre} · ${cmFh(dia.cierre.fecha)}`) : null)),
         h("label", { className: "campo" }, h("span", null, "Día"), h("input", { type: "date", value: D, max: hoy, onChange: e => e.target.value && setD(e.target.value) })),
         puede && h("div", null, h("input", { ref, type: "file", multiple: !0, style: { display: "none" }, onChange: e => subir([...e.target.files]) }),
@@ -15314,6 +15341,8 @@ function TurPantalla({ ses, notificar }) {
       h("p", { className: "tenue", style: { margin: "8px 0 0", fontSize: 12.5 } }, "Suba los reportes (pueden ir juntos): las auditorías de todos los turnos, Siigo «Ventas por cliente» de este día, Plink «Reporte Conciliar» y el movimiento del banco de la cuenta de manillas (CSV o PDF). Auditorías, Plink y banco pueden traer varios días: la app los separa por fecha y quita las repetidas."),
       falta.length > 0 && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "Falta: " + falta.join(", ") + "."),
       R.b?.parcial && h("p", { className: "est est-atencion", style: { marginTop: 8 } }, "El movimiento del banco de este día se descargó el mismo día: puede faltar algo. Vuelva a subirlo mañana."),
+      inc.banco && h("p", { className: "est est-atencion", style: { marginTop: 8, display: "block", whiteSpace: "normal" } }, h("b", null, "Banco incompleto: "), `el archivo cargado (${R.b.archivo || "sin nombre"}) ${inc.banco}. Descargue el movimiento de la cuenta de manillas desde un día antes (${turFl(turSum(D, -1))}) y súbalo de nuevo. Mientras tanto, no asigne a estas facturas pagos de otros días: los suyos todavía no están cargados.`),
+      inc.plink && h("p", { className: "est est-atencion", style: { marginTop: 8, display: "block", whiteSpace: "normal" } }, h("b", null, "Plink incompleto: "), `el reporte de este día ${inc.plink}. Descargue de nuevo el «Reporte Conciliar» y súbalo.`),
       (() => { let A = Object.entries(S.arch ?? {}).filter(([, m]) => m.desde && m.desde <= D && (m.hasta ?? m.desde) >= D).sort((a, b) => a[1].cargado.localeCompare(b[1].cargado));
         let nom = { banco: "banco", plink: "Plink", siigo: "Siigo", auditoria: "auditoría" };
         return A.length > 0 && h("details", { style: { marginTop: 8 } }, h("summary", { style: { cursor: "pointer", fontSize: 13 } }, `Archivos guardados de este día (${A.length})`),
@@ -15340,7 +15369,7 @@ function TurPantalla({ ses, notificar }) {
          ...turNCs(S).filter(n => turNCbaja(n) ? (n.ff === D) !== (n.d === D) : n.d === D).map(n => !turNCbaja(n) ? [`(+) Nota crédito ${n.nc} de este día a la factura ${n.fac}: el cliente ya la había pagado completa (saldo a favor del cliente)`, n.v]
            : n.ff === D ? [`(−) Nota crédito ${n.nc} del ${turFl(n.d)} a la factura ${n.fac} de este día: ese valor ya no se cobra`, -n.v] : [`(+) Nota crédito ${n.nc} de este día a la factura ${n.fac} del ${turFl(n.ff)}: Siigo la resta hoy`, n.v]),
          ["= Diferencia", R.dif, !0]].map(([t, v, b], i) => h("tr", { key: i }, h("td", null, b ? h("b", null, t) : t), h("td", num, b ? h("b", null, turP(v)) : turP(v)))))),
-      Math.abs(R.dif) >= 1 && h("p", { style: { marginBottom: 0 } }, R.dif > 0 ? "Hay facturas sin su pago" : "Entró plata que no tiene factura", ": la explicación de cada caso está en las novedades del día."),
+      Math.abs(R.dif) >= 1 && h("p", { style: { marginBottom: 0 } }, incT.length ? `Falta ${incT.join(" y ")}: esta diferencia no es definitiva` : R.dif > 0 ? "Hay facturas sin su pago" : "Entró plata que no tiene factura", ": la explicación de cada caso está en las novedades del día."),
       Math.abs(R.dif) < 1 && h("p", { className: "tenue", style: { marginBottom: 0 } }, (R.A?.F ?? []).some(f => f.saldo) ? `Cuadra. Quedan pendientes ${R.A.F.filter(f => f.saldo).map(f => `${turP(f.saldo.v)} de la ${f.fac} (${f.saldo.tipo === "nc" ? "nota crédito" : "por cobrar"})`).join(" y ")}; siguen en la lista de saldos hasta que se resuelvan.` : (R.A?.recl ?? []).length ? `Cuadra, pero ${turP(R.A.recl.reduce((a, f) => a + f.v, 0))} facturados no entraron al banco: están en seguimiento como posible fraude.` : (R.A?.porFact ?? []).length ? "Cuadra. Quedan " + [["porfact", "por facturar"], ["ident", "por identificar"], ["ajeno", "que no son de manillas"]].map(([i, t]) => [R.A.porFact.filter(x => turTipoPf(x) === i).reduce((a, x) => a + x.p.v, 0), t]).filter(x => x[0]).map(([v, t]) => `${turP(v)} ${t}`).join(" y ") + "; siguen en la lista de saldos hasta que se resuelvan." : "Todo lo facturado este día tiene su pago."),
       (L => L.length > 0 && h("p", { className: "est est-atencion", style: { marginTop: 8, display: "block" } }, `Además, ${L.length === 1 ? "hay un pago de otro día que se iba" : `hay ${L.length} pagos de otros días que se iban`} a facturar este día: ${L.map(x => `${turP(x.p.v)} del ${turFl(x.d)}${x.p.v0 ? `, saldo de un pago de ${turP(x.p.v0)}` : ""}${x.c.nota ? " (" + x.c.nota + ")" : ""}`).join("; ")}. No cambian este cuadre (esa plata se explicó el día del pago), pero falta el número de la factura: vea «Novedades del día».`))(turCruceTodo(S).porFact.filter(x => x.c.fecha === D && !x.espera))),
     R.A && (R.A.antes.length > 0 || R.A.despues.length > 0) && h("section", { className: "panel" }, h("h3", { style: { marginTop: 0 } }, "Pagos y facturas en días distintos (medianoche, fin de semana o festivo)"),
@@ -15351,7 +15380,7 @@ function TurPantalla({ ses, notificar }) {
     h("section", { className: "panel" },
       h("div", { className: "panel-tit" }, h("h2", null, N.length ? `Novedades del día (${abiertas.length} por resolver${abiertas.filter(n => turNivel(n) === 3).length ? `, ${abiertas.filter(n => turNivel(n) === 3).length} importantes` : ""})` : "Novedades del día"),
         h("div", { className: "acciones" }, puede && !cerrado && N.length > 0 && h("button", { type: "button", className: "btn btn-sm", disabled: !!oc, onClick: guardarNotas }, oc === "notas" ? "Guardando…" : "Guardar novedades"))),
-      !N.length ? h("p", { className: "tenue" }, R.s && R.b ? "Todo lo facturado tiene su pago y todo pago tiene su factura." : "Suba los reportes para ver el cruce.")
+      !N.length ? h("p", { className: "tenue" }, incT.length ? `Falta ${incT.join(" y ")}: no se puede saber si el día está completo.` : R.s && R.b ? "Todo lo facturado tiene su pago y todo pago tiene su factura." : "Suba los reportes para ver el cruce.")
         : [h("p", { key: "ley", className: "tenue", style: { fontSize: 12.5, margin: "0 0 6px" } }, "Ordenadas por importancia: ", ...[3, 2, 1].flatMap(k => [h("span", { key: k, style: { color: TUR_NIVEL[k].c, fontWeight: 700 } }, "● " + TUR_NIVEL[k].t), " "])),
           ...[...N].sort((a, b) => !!notas[a.k]?.res - !!notas[b.k]?.res || turNivel(b) - turNivel(a)).map((n, i) => h("div", { key: n.k, style: { borderTop: i ? "1px solid var(--linea, #e5e5e5)" : null, borderLeft: `5px solid ${notas[n.k]?.res ? "var(--linea, #e5e5e5)" : TUR_NIVEL[turNivel(n)].c}`, background: notas[n.k]?.res ? null : TUR_NIVEL[turNivel(n)].f, padding: "14px 12px", margin: "6px 0", borderRadius: 6, opacity: notas[n.k]?.res ? .75 : 1 } },
           h("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" } },
